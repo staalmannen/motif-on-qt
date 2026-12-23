@@ -202,8 +202,8 @@ extern	int ntfy_nodes_avail;	/* count of nodes available without having
 extern	sigset_t ntfy_sigs_delayed;/* Bit mask of signals received while in
 				      critical section */
 
-#if defined(__linux__) && defined(__GLIBC__)
-/* martin.buck@bigfoot.com */
+#if defined(__linux__)
+/* martin.buck@bigfoot.com; musl has it too */
 #define sigisempty(s) sigisemptyset(s)
 #else
 #ifdef SVR4

@@ -110,7 +110,8 @@ if (MQ_BUILD_XVIEW)
   # gnu89 and -fcommon: K&R C with globals defined in several files
   target_compile_definitions (motif-on-qt-xview PRIVATE X11R6 NO_CAST_VATOAV _DEFAULT_SOURCE SYSV_WAIT
     _XV_API_BROKEN_64BIT OS_HAS_LOCALE OS_HAS_MMAP OPTIMIZED OPENWINHOME_DEFAULT="/usr")
-  target_compile_options (motif-on-qt-xview PRIVATE -w -std=gnu89 -fcommon)
+  # src/xview_port.h: headers glibc brings along and musl does not
+  target_compile_options (motif-on-qt-xview PRIVATE -w -std=gnu89 -fcommon -include ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_port.h)
   target_include_directories (motif-on-qt-xview PRIVATE ${MQ_XVIEW_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/xview ${TIRPC_INCLUDE_DIRS})
   # each source finds its directory's private headers ("foo_impl.h")

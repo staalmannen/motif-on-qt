@@ -529,7 +529,10 @@ file_list_destroy ( public, status )
     if (status == DESTROY_CLEANUP) {
 	xv_free_ref( private->directory );
 	xv_free_ref( private->regex_pattern );
-#ifdef __linux__
+#if defined(__linux__) && !defined(__GLIBC__)
+	if (private->regex_compile != NULL)
+		regfree( private->regex_compile );
+#elif defined(__linux__)
 #ifdef __REPB_PREFIX
 	if (private->regex_compile != NULL && private->regex_compile->__REPB_PREFIX(allocated))
 		xv_free_ref( private->regex_compile->__REPB_PREFIX(buffer));
@@ -1222,6 +1225,37 @@ flist_match_regex( s, private )
      File_list_private *private;
 {
     return step(s, private->regex_compile);
+}
+
+#elif !defined(__GLIBC__) /* __linux__ */
+
+/* Other C libraries than glibc (musl) have only POSIX regcomp()/regexec():
+ * a match must start at the beginning, as re_match()'s does. */
+
+static void
+flist_compile_regex( private )
+     File_list_private *private;
+{
+    if (private->regex_compile != NULL)
+        regfree(private->regex_compile);
+    else
+        private->regex_compile = xv_alloc_n(regex_t, 1);
+    if (regcomp(private->regex_compile, private->regex_pattern, 0) != 0) {
+        xv_free_ref(private->regex_compile);
+        private->regex_compile = NULL;
+    }
+}
+
+static int
+flist_match_regex( s, private )
+     char *s;
+     File_list_private *private;
+{
+    regmatch_t m;
+
+    if (private->regex_compile == NULL)
+        return 0;
+    return regexec(private->regex_compile, s, 1, &m, 0) == 0 && m.rm_so == 0;
 }
 
 #else /* __linux__ */

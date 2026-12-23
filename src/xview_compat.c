@@ -137,3 +137,17 @@ int mq_xview_find (const char *label, unsigned long *window, int *x, int *y, int
   }
   return 0;
 }
+
+/* The BSD error message table XView's text editor reports file errors
+ * with: gone from musl, and from glibc 2.32 for new programs. Filled from
+ * strerror () at start-up. */
+#include <stdlib.h>
+#define MQ_NERR 160
+int sys_nerr = MQ_NERR;
+char *sys_errlist[MQ_NERR];
+
+__attribute__ ((constructor)) static void fill_errlist (void)
+{
+  int i;
+  for (i = 0; i < MQ_NERR; i++) sys_errlist[i] = strdup (strerror (i));
+}

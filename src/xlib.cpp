@@ -3247,6 +3247,9 @@ int XReadBitmapFileData (_Xconst char *filename, unsigned int *w, unsigned int *
 }
 
 /* ---------- locale text ---------- */
+/* the C locale's codeset: glibc's name for ASCII, and musl's */
+static bool c_codeset (const char *cs) { return !strcasecmp (cs, "ANSI_X3.4-1968") || !strcasecmp (cs, "ASCII"); }
+
 static bool utf8_locale ()
 {
   const char *cs = nl_langinfo (CODESET);
@@ -3289,7 +3292,7 @@ QString mq_mb_decode (const char *s, int len)
   if (!utf8_locale ()) {
     /* another 8-bit codeset than Latin-1 (KOI8-R ...) */
     const char *cs = nl_langinfo (CODESET);
-    if (cs && *cs && strcasecmp (cs, "ANSI_X3.4-1968") && strcasecmp (cs, "ISO-8859-1")) {
+    if (cs && *cs && !c_codeset (cs) && strcasecmp (cs, "ISO-8859-1")) {
       auto local = QStringDecoder (cs, QStringDecoder::Flag::Stateless);
       if (local.isValid ()) {
         QString t = local.decode (b);
@@ -3307,7 +3310,7 @@ QByteArray mq_mb_encode (const QString &s)
   bool latin1 = true;
   for (QChar c : s) if (c.unicode () > 0xff) { latin1 = false; break; }
   const char *cs = nl_langinfo (CODESET);
-  if (!latin1 && cs && strcasecmp (cs, "ANSI_X3.4-1968")) {
+  if (!latin1 && cs && !c_codeset (cs)) {
     auto enc = QStringEncoder (cs, QStringEncoder::Flag::Stateless);
     if (enc.isValid ()) { QByteArray b = enc.encode (s); if (!enc.hasError ()) return b; }
   }
