@@ -259,6 +259,16 @@ static QWidget *window_widget (Window win)
 
 QWidget *mq_window_qwidget (Window win) { return window_widget (win); }
 
+/* the windows programs created, shown ones only (for the test script's
+ * look-ups in XView's panels) */
+extern "C" int mq_xwindow_list (unsigned long *out, int max)
+{
+  int n = 0;
+  for (auto it = drawables ().constBegin (); it != drawables ().constEnd () && n < max; ++it)
+    if (it->qw && it->qw->isVisible () && !it->widget) out[n++] = it.key ();
+  return n;
+}
+
 /* HiDPI: a window's backing image has the widget's device pixel ratio, so
  * what programs draw with Xlib is sharp; programs still see X pixels (the
  * logical size). Pixmaps stay 1:1: programs read and write their pixels */
@@ -1380,6 +1390,7 @@ int XChangeWindowAttributes (Display *d, Window w, unsigned long mask, XSetWindo
   if (mask & CWBackPixel) XSetWindowBackground (d, w, a->background_pixel);
   if (mask & CWCursor) XDefineCursor (d, w, a->cursor);
   if (mask & CWBorderPixel) XSetWindowBorder (d, w, a->border_pixel);
+  if (mask & CWEventMask) XSelectInput (d, w, a->event_mask);
   return 1;
 }
 

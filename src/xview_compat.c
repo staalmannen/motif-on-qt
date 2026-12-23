@@ -103,3 +103,37 @@ int linux_select (int width, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv
 int sys_fcntl (int fd, int cmd, int arg) { return syscall (SYS_fcntl, fd, cmd, (long) arg); }
 int sys_read (int fd, char *buf, off_t n) { return syscall (SYS_read, fd, buf, (size_t) n); }
 #endif
+
+/* The test script (mq_script.cpp) finds a panel item by its label: the
+ * window it is drawn in and where. */
+#include <xview/xview.h>
+#include <xview/panel.h>
+#include <xview/canvas.h>
+#include <string.h>
+extern Xv_object win_data ();
+extern int mq_xwindow_list (unsigned long *out, int max);   /* xlib.cpp */
+
+int mq_xview_find (const char *label, unsigned long *window, int *x, int *y, int *w, int *h)
+{
+  unsigned long wins[512];
+  int i, n = mq_xwindow_list (wins, 512);
+  Display *dpy = xv_default_server ? (Display *) xv_get (xv_default_server, XV_DISPLAY) : NULL;
+  if (!dpy) return 0;
+  for (i = 0; i < n; i++) {
+    Xv_object obj = win_data (dpy, (XID) wins[i]);
+    Panel_item item;
+    if (!obj || !xv_get (obj, XV_IS_SUBTYPE_OF, PANEL)) continue;
+    PANEL_EACH_ITEM (obj, item)
+      char *s = (char *) xv_get (item, PANEL_LABEL_STRING);
+      Rect *r;
+      Xv_window pw;
+      if (!s || strcmp (s, label) || !xv_get (item, XV_SHOW)) continue;
+      r = (Rect *) xv_get (item, PANEL_ITEM_RECT);
+      pw = (Xv_window) xv_get (obj, CANVAS_NTH_PAINT_WINDOW, 0);
+      *window = (unsigned long) xv_get (pw ? pw : obj, XV_XID);
+      *x = r->r_left; *y = r->r_top; *w = r->r_width; *h = r->r_height;
+      return 1;
+    PANEL_END_EACH
+  }
+  return 0;
+}

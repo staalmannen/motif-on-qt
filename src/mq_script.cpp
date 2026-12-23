@@ -13,8 +13,8 @@
  *   quit                           exit(0)
  * <widget> is a Motif widget name (the first match, searching all windows),
  * optionally a path such as toolBar.quit, or the text a button or label
- * shows; click also finds XForms objects by their labels (x y are then
- * within the object).
+ * shows; click also finds XForms objects and XView panel items by their
+ * labels (x y are then within the object).
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
@@ -46,11 +46,16 @@ static QWidget *find_by_text (const QList<QWidget *> &scope, const QString &text
  * is in, and where (xforms_script.c) */
 extern "C" int mq_xforms_find (const char *label, unsigned long *window, int *x, int *y, int *w, int *h);
 QWidget *mq_window_qwidget (Window win);
+/* XView panel items (src/xview_compat.c, in the XView archive: absent
+ * unless the program links XView) */
+extern "C" int mq_xview_find (const char *label, unsigned long *window, int *x, int *y, int *w, int *h) __attribute__ ((weak));
 static QWidget *find_drawn (const QString &text, QRect *where)
 {
   unsigned long win = 0;
   int x, y, w, h;
-  if (!mq_xforms_find (text.toLocal8Bit ().constData (), &win, &x, &y, &w, &h)) return nullptr;
+  QByteArray l = text.toLocal8Bit ();
+  if (!mq_xforms_find (l.constData (), &win, &x, &y, &w, &h)
+      && !(mq_xview_find && mq_xview_find (l.constData (), &win, &x, &y, &w, &h))) return nullptr;
   *where = QRect (x, y, w, h);
   return mq_window_qwidget (win);
 }
