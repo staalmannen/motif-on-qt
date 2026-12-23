@@ -7,10 +7,8 @@ widgets, Xmu and the Xpm API come along, so programs that mix Motif with
 Athena widgets (DDD) or use Athena alone build too. In the future, the Athena
 widgets might be more deeply integrated in the thin shim over Qt infrastructure,
 similar to how Motif is implemented. The genuine XForms 1.2.4 library
-runs on it the same way (`-lforms`), and XView has begun as a thin shim
-over Qt (a source-level subset of its API, see
-[docs/xview-xforms-shims.md](docs/xview-xforms-shims.md)), all in the same
-library: `-lxview -lolgx` and `-lforms` link it. Programs run on any Qt
+runs on it the same way (`-lforms`), and so does Sun's XView 3.2, the OPEN
+LOOK toolkit (`-lxview -lolgx`). Programs run on any Qt
 platform: Wayland, X11, Windows or macOS, or headless with `offscreen`.
 
 | Motif 2.3.8 on X11 | the same source on Qt 6 |
@@ -130,6 +128,28 @@ work unchanged, with no display needed. The X core font names map to the
 fonts made to the same metrics (Nimbus or Liberation for Times, Helvetica
 and Courier) when they are installed; X's bitmap fonts still have a little
 more line spacing.
+
+## XView
+
+Sun's XView 3.2p1.4 (as kept up by Vincent Cojot's fork), the OPEN LOOK
+toolkit, is built from its own sources (`src/xview/`) and draws through our
+Xlib: `libxview`, `libolgx` and the pixrect headers, linked with
+`-lxview -lolgx`. The OPEN LOOK glyph and cursor fonts, which are pictures
+rather than text, are read from XView's BDF files and drawn as the X server
+drew them. Here are XView's own `choices` example and its `textedit`
+client: real XView on X11, and the same sources on Qt.
+
+| XView on X11 | the same source on Qt 6 |
+| --- | --- |
+| ![](docs/screenshots/xview-choices-real.png) | ![](docs/screenshots/xview-choices-qt.png) |
+| ![](docs/screenshots/xview-textedit-real.png) | ![](docs/screenshots/xview-textedit-qt.png) |
+
+Its clients `clock`, `textedit`, `cmdtool` (with a real shell in its
+terminal) and `props`, and the 95 programs of its `contrib/examples`, build
+and run unmodified. Text is drawn in Qt fonts, so Lucida's bitmap fonts are
+replaced by slightly larger outline fonts. XView needs Sun RPC's headers
+(libtirpc). Two small changes are made to its sources, both in
+`src/xview/patches/`: a 64-bit stack overwrite, and building with musl.
 
 ## Input methods
 
@@ -309,7 +329,8 @@ LGPL 2.1 or later (`LICENSE.LGPL`), like Motif. The vendored Motif headers
 and the example programs are from Motif 2.3.8 (LGPL 2.1); the X11 and Xt
 headers, and the libXaw (`src/xaw/`), libXmu (`src/xmu/`) and libXpm
 (`X11/xpm.h`) code, are under the MIT licence (their COPYING files are next
-to them).
+to them). XForms (`src/xforms/`) is under the LGPL 2.1. XView (`src/xview/`) is
+under Sun's permissive licence in `src/xview/LEGAL_NOTICE`.
 
 This repository used to hold the Qt Solutions "Qt/Motif extension", which
 let Qt and real Motif share one X11 application. That code needed Motif and

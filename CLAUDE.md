@@ -33,9 +33,13 @@ quit"` (see docs/testing.md).
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
   there); `src/fdesign/` its form designer (installed in our libdir's bin/);
   `src/xconn.cpp` the X connection fd XForms select()s on
-- `src/xview/` (+ libolgx) a thin XView shim on Qt widgets (source-level
-  API subset), in the same archive; `include/xview`, `include/olgx`; app
-  via `mq_ensure_app`
+- `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
+  pixrect headers, BDF fonts, clients), unmodified but for
+  `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,
+  needs libtirpc); source lists from its Imakefiles
+  (tools/gen_xview_lists.py); `src/xview_compat.c` keeps other threads out
+  of its notifier (it replaces read/select/fcntl); `src/xfont_bdf.cpp`
+  bitmap fonts for the OPEN LOOK glyph font
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
 ## Conventions

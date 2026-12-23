@@ -246,9 +246,18 @@ endif ()
 mq_pc_files (${MQ_STAGE}/pkgconfig ${MQ_INSTALL_LIBDIR} ${MQ_INSTALL_INCLUDEDIR})
 set (MQ_LIBDIR ${MQ_INSTALL_LIBDIR})
 set (MQ_INCLUDEDIR ${MQ_INSTALL_INCLUDEDIR})
+set (MQ_EXTRA_CPPFLAGS "")
+if (MQ_BUILD_XVIEW)
+  foreach (d ${TIRPC_INCLUDE_DIRS})
+    string (APPEND MQ_EXTRA_CPPFLAGS " -I${d}")
+  endforeach ()
+endif ()
 configure_file (tools/motif-on-qt-env.in ${MQ_STAGE}/motif-on-qt-env @ONLY)
 set (MQ_LIBDIR ${CMAKE_BINARY_DIR}/lib)
 set (MQ_INCLUDEDIR ${CMAKE_CURRENT_SOURCE_DIR}/include)
+if (MQ_BUILD_XVIEW)   # the build tree: XView's headers where its install would put them
+  set (MQ_EXTRA_CPPFLAGS " -I${MQ_XVIEW_INCLUDE}${MQ_EXTRA_CPPFLAGS}")
+endif ()
 configure_file (tools/motif-on-qt-env.in ${CMAKE_BINARY_DIR}/motif-on-qt-env @ONLY
   FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 
