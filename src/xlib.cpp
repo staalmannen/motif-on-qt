@@ -1075,12 +1075,30 @@ int XDestroyWindow (Display * a0_, Window w)
   return 1;
 }
 
+/* Programs on plain Xlib (XForms ones) often exit() from a callback with
+ * their windows still open, some just destroyed (deleteLater). Qt's own
+ * exit-time cleanup then deletes those after the platform plugin has freed
+ * its window data (musl crashes). Delete them first: atexit handlers run
+ * last-registered first, so this one is registered once a platform window
+ * exists. */
+static void xwindows_at_exit ()
+{
+  if (!qApp) return;
+  QCoreApplication::sendPostedEvents (nullptr, QEvent::DeferredDelete);
+  for (QWidget *tl : QApplication::topLevelWidgets ())
+    if (MqXWindow::of (tl)) delete tl;
+}
+
 int XMapWindow (Display * a0_, Window w)
 { MQ_FWD (XMapWindow, a0_, a0_, w);
   if (Widget wd = mq_widget_for_window (w)) {
     if (R (wd)->klass->kind & K_SHELL) mq_popup_shell (wd, true);
     else if (QWidget *qw = mq_qw (wd)) qw->show ();
-  } else if (QWidget *qw = window_widget (w)) qw->show ();
+  } else if (QWidget *qw = window_widget (w)) {
+    qw->show ();
+    static bool registered = false;
+    if (!registered && qw->windowHandle ()) { registered = true; atexit (xwindows_at_exit); }
+  }
   return 1;
 }
 
