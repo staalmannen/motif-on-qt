@@ -7,11 +7,12 @@
  * as: the same metrics, the same pixels.
  *
  * Fonts are found in MOTIFQT_FONTPATH (directories, ':' between them) and
- * then the directories built in (MQ_BDF_DIRS: our installed fonts and the
- * source tree's). A name matches the FONT line of a file, as an XLFD
- * pattern ('*' and '?', case ignored), or an alias of fonts.alias. */
+ * then among the fonts built in (XView's, tools/embed_bdf.cmake). A name
+ * matches the FONT line of a file, as an XLFD pattern ('*' and '?', case
+ * ignored), or an alias of fonts.alias. */
 #include "private.h"
 #include "xfont_bdf.h"
+#include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -19,17 +20,27 @@
 
 namespace {
 
-struct Entry { QString name, file; };
+#include "xfont_bdf_builtin.inc"
+
+/* a font file on disk, or one built in (data) */
+struct Entry { QString name, file; const char *data = nullptr; };
 
 QStringList font_dirs ()
 {
-  QStringList dirs;
   QByteArray env = qgetenv ("MOTIFQT_FONTPATH");
-  if (!env.isEmpty ()) dirs += QString::fromLocal8Bit (env).split (':', Qt::SkipEmptyParts);
-#ifdef MQ_BDF_DIRS
-  dirs += QString (MQ_BDF_DIRS).split (':', Qt::SkipEmptyParts);
-#endif
-  return dirs;
+  return QString::fromLocal8Bit (env).split (':', Qt::SkipEmptyParts);
+}
+
+QIODevice *open_entry (const Entry &e)
+{
+  QIODevice *d;
+  if (e.data) {
+    auto *b = new QBuffer;
+    b->setData (e.data, (int) strlen (e.data));
+    d = b;
+  } else d = new QFile (e.file);
+  if (!d->open (QIODevice::ReadOnly)) { delete d; return nullptr; }
+  return d;
 }
 
 /* every font's name (its FONT line), and the aliases */
@@ -38,6 +49,30 @@ struct Catalog {
   QHash<QString, QString> aliases;   /* lower case alias -> font name */
 };
 
+void add_font (Catalog *c, Entry e)
+{
+  QIODevice *d = open_entry (e);
+  if (!d) return;
+  for (int i = 0; i < 200 && !d->atEnd (); i++) {
+    QByteArray l = d->readLine ().trimmed ();
+    if (l.startsWith ("FONT ")) { e.name = QString::fromLatin1 (l.mid (5)).trimmed (); c->fonts.append (e); break; }
+    if (l.startsWith ("STARTCHAR")) break;
+  }
+  delete d;
+}
+
+void add_aliases (Catalog *c, QIODevice *d)
+{
+  static const QRegularExpression re ("^\\s*(\\S+)\\s+\"?([^\"]+)\"?\\s*$");
+  while (!d->atEnd ()) {
+    QString l = QString::fromLatin1 (d->readLine ());
+    if (l.startsWith ('!')) continue;
+    auto m = re.match (l);
+    if (m.hasMatch () && !c->aliases.contains (m.captured (1).toLower ()))
+      c->aliases.insert (m.captured (1).toLower (), m.captured (2).trimmed ());
+  }
+}
+
 const Catalog &catalog ()
 {
   static Catalog *c;
@@ -45,26 +80,18 @@ const Catalog &catalog ()
   c = new Catalog;
   for (const QString &d : font_dirs ()) {
     QDir dir (d);
-    for (const QString &f : dir.entryList ({ "*.bdf" }, QDir::Files, QDir::Name)) {
-      QFile file (dir.filePath (f));
-      if (!file.open (QIODevice::ReadOnly)) continue;
-      for (int i = 0; i < 200 && !file.atEnd (); i++) {
-        QByteArray l = file.readLine ().trimmed ();
-        if (l.startsWith ("FONT ")) { c->fonts.append ({ QString::fromLatin1 (l.mid (5)).trimmed (), file.fileName () }); break; }
-        if (l.startsWith ("STARTCHAR")) break;
-      }
-    }
+    for (const QString &f : dir.entryList ({ "*.bdf" }, QDir::Files, QDir::Name))
+      add_font (c, { QString (), dir.filePath (f) });
     QFile alias (dir.filePath ("fonts.alias"));
-    if (alias.open (QIODevice::ReadOnly)) {
-      static const QRegularExpression re ("^\\s*(\\S+)\\s+\"?([^\"]+)\"?\\s*$");
-      while (!alias.atEnd ()) {
-        QString l = QString::fromLatin1 (alias.readLine ());
-        if (l.startsWith ('!')) continue;
-        auto m = re.match (l);
-        if (m.hasMatch () && !c->aliases.contains (m.captured (1).toLower ()))
-          c->aliases.insert (m.captured (1).toLower (), m.captured (2).trimmed ());
-      }
-    }
+    if (alias.open (QIODevice::ReadOnly)) add_aliases (c, &alias);
+  }
+  for (const auto &b : mq_builtin_bdf) {
+    if (!strcmp (b.file, "fonts.alias")) {
+      QBuffer buf;
+      buf.setData (b.data, (int) strlen (b.data));
+      buf.open (QIODevice::ReadOnly);
+      add_aliases (c, &buf);
+    } else add_font (c, { QString (), QString::fromLatin1 (b.file), b.data });
   }
   return *c;
 }
@@ -98,8 +125,9 @@ const Entry *find_entry (const QString &pattern)
 
 MqBdfFont *parse (const Entry &e)
 {
-  QFile f (e.file);
-  if (!f.open (QIODevice::ReadOnly)) return nullptr;
+  QIODevice *dev = open_entry (e);
+  if (!dev) return nullptr;
+  QIODevice &f = *dev;
   auto *font = new MqBdfFont;
   font->name = e.name;
   MqBdfGlyph g;
@@ -147,6 +175,7 @@ MqBdfFont *parse (const Entry &e)
   /* without the properties: the font's bounding box (as bdftopcf does) */
   if (!have_ascent) font->ascent = bbox_h + bbox_y;
   if (!have_descent) font->descent = -bbox_y;
+  delete dev;
   return font;
 }
 

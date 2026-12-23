@@ -139,9 +139,16 @@ endif ()
 # own X11 support loads never meets these symbols. Qt stays a shared
 # library, as for any Qt program.
 include (GNUInstallDirs)
-# where our Xlib finds bitmap (BDF) fonts: installed, and this source tree
-set_property (SOURCE src/xfont_bdf.cpp APPEND PROPERTY COMPILE_DEFINITIONS
-  MQ_BDF_DIRS="${CMAKE_INSTALL_FULL_DATADIR}/motif-on-qt/fonts:${CMAKE_CURRENT_SOURCE_DIR}/src/xview/fonts/bdf/misc")
+# the OPEN LOOK glyph and cursor fonts (BDF), built into the library: XView
+# programs then need no font files at run time
+set (MQ_BDF_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/xview/fonts/bdf/misc)
+file (GLOB MQ_BDF_FILES ${MQ_BDF_SRC}/*.bdf ${MQ_BDF_SRC}/fonts.alias)
+add_custom_command (OUTPUT ${CMAKE_BINARY_DIR}/generated/xfont_bdf_builtin.inc
+  COMMAND ${CMAKE_COMMAND} -DDIR=${MQ_BDF_SRC} -DOUT=${CMAKE_BINARY_DIR}/generated/xfont_bdf_builtin.inc
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_bdf.cmake
+  DEPENDS ${MQ_BDF_FILES} tools/embed_bdf.cmake)
+set_property (SOURCE src/xfont_bdf.cpp APPEND PROPERTY OBJECT_DEPENDS ${CMAKE_BINARY_DIR}/generated/xfont_bdf_builtin.inc)
+set_property (SOURCE src/xfont_bdf.cpp APPEND PROPERTY INCLUDE_DIRECTORIES ${CMAKE_BINARY_DIR}/generated)
 add_library (motif-on-qt STATIC ${MQ_SOURCES})
 target_include_directories (motif-on-qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE src)
 target_compile_options (motif-on-qt PRIVATE ${MQ_WARNINGS})
@@ -303,8 +310,6 @@ if (MQ_BUILD_XVIEW)
     install (FILES ${MQ_STAGE}/lib${n}.so DESTINATION ${MQ_INSTALL_LIBDIR})
   endforeach ()
   install (DIRECTORY ${MQ_XVIEW_INCLUDE}/ DESTINATION ${MQ_INSTALL_INCLUDEDIR})
-  # the OPEN LOOK glyph and cursor fonts our Xlib loads for XView
-  install (DIRECTORY src/xview/fonts/bdf/misc/ DESTINATION ${MQ_INSTALL_DATADIR}/fonts FILES_MATCHING PATTERN "*.bdf")
   install (FILES src/xview/LEGAL_NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/motif-on-qt RENAME LEGAL_NOTICE.xview)
 endif ()
 # XView's own clients (src/xview/clients), built as their Imakefiles do and

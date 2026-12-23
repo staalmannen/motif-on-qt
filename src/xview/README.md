@@ -9,8 +9,10 @@ What is here, as the fork has it:
 
 - `lib/libxview`, `lib/libolgx`, `lib/pixrect`: the libraries and headers
 - `images/`, `bitmaps/`: icons and bitmaps (installed with the headers)
-- `fonts/bdf/misc`: the OPEN LOOK glyph and cursor fonts, read by our Xlib
-  (`src/xfont_bdf.cpp`) and installed in `share/motif-on-qt/fonts`
+- `fonts/bdf/misc`: the OPEN LOOK glyph and cursor fonts, built into the
+  library (`tools/embed_bdf.cmake`) and drawn by our Xlib (`src/xfont_bdf.cpp`)
+- `misc/support`: the help texts (`share/openwin/help`) and the text and
+  terminal windows' menu and key files (`/etc/X11/xview`)
 - `clients/`: `clock`, `textedit`, `cmdtool`, `props`
 
 Not taken: the window managers (olwm, olvwm), the Lucida bitmap fonts (text

@@ -22,7 +22,6 @@ A build-time package. Installed layout (`libdir` is `/usr/lib` on Arch,
 <libdir>/motif-on-qt/libmotif-on-qt-xview.a, libxview.so, libolgx.so
                                          XView (needs libtirpc; -DMQ_BUILD_XVIEW=OFF drops it)
 /usr/include/motif-on-qt/{xview,olgx,pixrect,images,bitmaps}/
-/usr/share/motif-on-qt/fonts/            the OPEN LOOK glyph and cursor fonts (BDF)
 /usr/share/openwin/help/*.info           XView's help texts (run time)
 /etc/X11/xview/{text_extras_menu,ttyswrc} XView's text and terminal window files (run time)
 /usr/share/doc/motif-on-qt/
