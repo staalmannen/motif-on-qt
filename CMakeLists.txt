@@ -111,7 +111,15 @@ if (MQ_BUILD_XVIEW)
   target_compile_definitions (motif-on-qt-xview PRIVATE X11R6 NO_CAST_VATOAV _DEFAULT_SOURCE SYSV_WAIT
     _XV_API_BROKEN_64BIT OS_HAS_LOCALE OS_HAS_MMAP OPTIMIZED OPENWINHOME_DEFAULT="/usr")
   # src/xview_port.h: headers glibc brings along and musl does not
-  target_compile_options (motif-on-qt-xview PRIVATE -w -std=gnu89 -fcommon -include ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_port.h)
+  # K&R-era C: pointers passed as integers and the like, which newer
+  # compilers (clang 16, GCC 14) reject by default
+  set (MQ_XVIEW_CFLAGS -w -std=gnu89 -fcommon -Wno-error=int-conversion
+    -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration
+    -Wno-error=implicit-int -Wno-error=return-type)
+  if (CMAKE_C_COMPILER_ID MATCHES "Clang")
+    list (APPEND MQ_XVIEW_CFLAGS -Wno-error=incompatible-function-pointer-types)
+  endif ()
+  target_compile_options (motif-on-qt-xview PRIVATE ${MQ_XVIEW_CFLAGS} -include ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_port.h)
   target_include_directories (motif-on-qt-xview PRIVATE ${MQ_XVIEW_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/xview ${TIRPC_INCLUDE_DIRS})
   # each source finds its directory's private headers ("foo_impl.h")
@@ -323,7 +331,7 @@ if (MQ_BUILD_XVIEW AND MQ_BUILD_XVIEW_CLIENTS)
       RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/xview-clients
       LINK_DEPENDS "${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a;${CMAKE_BINARY_DIR}/lib/libmotif-on-qt-xview.a")
     target_include_directories (xv-${name} PRIVATE ${MQ_XVIEW_INCLUDE} ${TIRPC_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_compile_options (xv-${name} PRIVATE -w -std=gnu89 -fcommon)
+    target_compile_options (xv-${name} PRIVATE ${MQ_XVIEW_CFLAGS})
     target_compile_definitions (xv-${name} PRIVATE ${defines})
     add_dependencies (xv-${name} motif-on-qt motif-on-qt-xview)
     target_link_options (xv-${name} PRIVATE -L${CMAKE_BINARY_DIR}/lib)
