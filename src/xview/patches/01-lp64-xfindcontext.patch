@@ -1,0 +1,34 @@
+XFindContext stores an XPointer (8 bytes on 64-bit systems); two callers
+hand it the address of an enum (4 bytes) and overwrite the stack.
+
+--- a/lib/libxview/server/server.c
++++ b/lib/libxview/server/server.c
+@@ -1659,9 +1659,11 @@
+     Server_info        *server = SERVER_PRIVATE(server_public);
+ 
+ 
++    caddr_t         found;   /* XFindContext stores a pointer: not in an enum */
++
+     if (XFindContext(server->xdisplay, server->atom_mgr[TYPE], 
+-		     (XContext) atom, (caddr_t *)&type) != XCNOENT)
+-	return ((Server_atom_type) type);
++		     (XContext) atom, &found) != XCNOENT)
++	return ((Server_atom_type) (long) found);
+     else {
+ 	char *atomName;
+ 	const Server_atom2type *tbl;
+--- a/lib/libxview/sel/sel_agent.c
++++ b/lib/libxview/sel/sel_agent.c
+@@ -1586,8 +1586,10 @@
+ 
+ 			       /* If we already have the attr associated with */
+ 			       /* this atom hashed away somewhere, return it. */
+-    if (XFindContext(dpy, win, (XContext) target, (caddr_t *)&attr) != XCNOENT)
+-	return attr;
++    caddr_t         found;   /* XFindContext stores a pointer: not in an enum */
++
++    if (XFindContext(dpy, win, (XContext) target, &found) != XCNOENT)
++	return (Seln_attribute) (long) found;
+ 			       /* Else go the opposite direction. Since we    */
+ 			       /* have the atom, get the name assoc. with it. */
+ 			       /* Save that info away so we don't have to     */

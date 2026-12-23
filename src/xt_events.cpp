@@ -23,10 +23,11 @@ MqEventScope::~MqEventScope () { s_current = prev; }
  * the events of windows a program created with XCreateWindow (always: such
  * programs read them with XNextEvent and its relatives) */
 static bool s_recording = false;
-static QList<XEvent> s_queue;
+static MqEventQueue s_queue;
 static unsigned long s_serial = 0;
 
-QList<XEvent> &mq_event_queue () { return s_queue; }
+MqEventQueue &mq_event_queue () { return s_queue; }
+void MqEventQueue::sync () { if (mq_display) ((_XPrivDisplay) mq_display)->qlen = (int) size (); }
 
 void mq_queue_xevent (const XEvent &e)
 {

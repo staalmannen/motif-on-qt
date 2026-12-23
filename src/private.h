@@ -261,7 +261,18 @@ XmFontList mq_fontlist_from_string (const char *spec);
 bool mq_qt_to_xevent (Widget w, QEvent *e, XEvent *xe);
 bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe);
 /* the X event queue (xt_events.cpp): XNextEvent and its relatives read it */
-QList<XEvent> &mq_event_queue ();
+/* The X event queue. Its length is kept in the display's qlen too, which
+ * programs read directly (Xlib's QLength macro: XView, XForms). */
+struct MqEventQueue : QList<XEvent> {
+  void sync ();
+  void append (const XEvent &e) { QList::append (e); sync (); }
+  void prepend (const XEvent &e) { QList::prepend (e); sync (); }
+  XEvent takeFirst () { XEvent e = QList::takeFirst (); sync (); return e; }
+  XEvent takeAt (qsizetype i) { XEvent e = QList::takeAt (i); sync (); return e; }
+  void removeFirst () { QList::removeFirst (); sync (); }
+  void clear () { QList::clear (); sync (); }
+};
+MqEventQueue &mq_event_queue ();
 void mq_queue_xevent (const XEvent &e);
 EventMask mq_event_mask_for (const XEvent *e);
 /* the connection's descriptor (xconn.cpp) */

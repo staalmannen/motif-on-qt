@@ -991,6 +991,33 @@ Bool XrmQGetResource (XrmDatabase db, XrmNameList names, XrmClassList classes, X
   return ok;
 }
 
+/* written as resource lines Xrm reads back (newlines and backslashes in
+ * values escaped as Xlib's XrmPutFileDatabase does) */
+void XrmPutFileDatabase (XrmDatabase db, _Xconst char *filename)
+{
+  if (!db || !filename) return;
+  FILE *f = fopen (filename, "w");
+  if (!f) return;
+  for (const DbEntry &e : db->entries) {
+    QByteArray spec;
+    for (int i = 0; i < e.comps.size (); i++) {
+      if (e.comps[i].loose) spec += '*';
+      else if (i) spec += '.';
+      spec += e.comps[i].name;
+    }
+    QByteArray v;
+    for (int i = 0; i < e.value.size (); i++) {
+      char c = e.value[i];
+      if (c == '\\') v += "\\\\";
+      else if (c == '\n') v += i + 1 < e.value.size () ? "\\n\\\n" : "\\n";
+      else if (i == 0 && (c == ' ' || c == '\t')) { v += '\\'; v += c; }
+      else v += c;
+    }
+    fprintf (f, "%s:\t%s\n", spec.constData (), v.constData ());
+  }
+  fclose (f);
+}
+
 void XrmMergeDatabases (XrmDatabase source, XrmDatabase *target)
 {
   if (!source) return;

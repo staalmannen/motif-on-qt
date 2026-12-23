@@ -190,6 +190,14 @@ Things that cost time once; check here before debugging something similar.
   `children()` with `dynamic_cast`.
 - GCC 15 compiles C23 by default: Motif-era code with unprototyped
   functions needs `-std=gnu17`.
+- Programs on plain Xlib (XForms ones) `exit()` from a callback with the
+  QApplication alive and windows open or just `deleteLater`ed. Qt's own
+  exit-time cleanup then deletes them after the platform plugin freed its
+  window data: harmless on glibc, a crash on musl. `xwindows_at_exit`
+  (xlib.cpp) deletes them first; it is registered with `atexit` once a
+  platform window exists, because handlers run last-registered first.
+- Debugging inside the Alpine root: an `apk add` of our own package stays
+  installed, and abuild then builds against it instead of the new one.
 
 ## Testing
 
