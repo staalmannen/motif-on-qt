@@ -35,7 +35,8 @@ set (MQ_SOURCES
   src/xt_foreign.cpp
   src/xaw_qt.cpp
   src/xpm.cpp
-  src/xim.cpp)
+  src/xim.cpp
+  src/xfont_bdf.cpp)
 
 # XForms: the genuine XForms 1.2.4 library (LGPL), unmodified, on our Xlib.
 # Its sources include "include/forms.h" (our include/forms.h, the header
@@ -123,7 +124,7 @@ endif ()
 # library, as for any Qt program.
 include (GNUInstallDirs)
 # where our Xlib finds bitmap (BDF) fonts: installed, and this source tree
-set_property (SOURCE src/xlib.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+set_property (SOURCE src/xfont_bdf.cpp APPEND PROPERTY COMPILE_DEFINITIONS
   MQ_BDF_DIRS="${CMAKE_INSTALL_FULL_DATADIR}/motif-on-qt/fonts:${CMAKE_CURRENT_SOURCE_DIR}/src/xview/fonts/bdf/misc")
 add_library (motif-on-qt STATIC ${MQ_SOURCES})
 target_include_directories (motif-on-qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE src)

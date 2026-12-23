@@ -1586,8 +1586,10 @@ convert_target_to_attr(dpy, agent, target)
 
 			       /* If we already have the attr associated with */
 			       /* this atom hashed away somewhere, return it. */
-    if (XFindContext(dpy, win, (XContext) target, (caddr_t *)&attr) != XCNOENT)
-	return attr;
+    caddr_t         found;   /* XFindContext stores a pointer: not in an enum */
+
+    if (XFindContext(dpy, win, (XContext) target, &found) != XCNOENT)
+	return (Seln_attribute) (long) found;
 			       /* Else go the opposite direction. Since we    */
 			       /* have the atom, get the name assoc. with it. */
 			       /* Save that info away so we don't have to     */

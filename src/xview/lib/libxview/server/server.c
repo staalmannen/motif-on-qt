@@ -1659,9 +1659,11 @@ server_get_atom_type(server_public, atom)
     Server_info        *server = SERVER_PRIVATE(server_public);
 
 
+    caddr_t         found;   /* XFindContext stores a pointer: not in an enum */
+
     if (XFindContext(server->xdisplay, server->atom_mgr[TYPE], 
-		     (XContext) atom, (caddr_t *)&type) != XCNOENT)
-	return ((Server_atom_type) type);
+		     (XContext) atom, &found) != XCNOENT)
+	return ((Server_atom_type) (long) found);
     else {
 	char *atomName;
 	const Server_atom2type *tbl;

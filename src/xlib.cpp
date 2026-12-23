@@ -28,6 +28,7 @@
 #include <type_traits>
 #include <dlfcn.h>
 #include <link.h>
+#include "xfont_bdf.h"
 
 /* ======================================================================
  * Display, screen, visual
@@ -523,6 +524,37 @@ static QHash<Font, QFont> &fonts ()
   return h;
 }
 
+/* fonts loaded from BDF files (xfont_bdf.cpp): drawn and measured from
+ * their bitmaps; fonts () holds a stand-in of their size for Qt text */
+static QHash<Font, MqBdfFont *> &bdf_fonts ()
+{
+  static QHash<Font, MqBdfFont *> h;
+  return h;
+}
+
+static MqBdfFont *bdf_for (Font fid) { return fid ? bdf_fonts ().value (fid) : nullptr; }
+
+static QVector<uint> char_codes (const QString &t)
+{
+  QVector<uint> v (t.size ());
+  for (int i = 0; i < t.size (); i++) v[i] = t[i].unicode ();
+  return v;
+}
+
+/* cursors made from glyphs and pixmaps: ids from alloc_id (); the others
+ * are 1 + a Qt cursor shape */
+static QHash<Cursor, QCursor> &custom_cursors ()
+{
+  static QHash<Cursor, QCursor> h;
+  return h;
+}
+
+static QCursor cursor_for (Cursor c)
+{
+  auto it = custom_cursors ().constFind (c);
+  return it != custom_cursors ().constEnd () ? it.value () : mq_qcursor ((int) c - 1);
+}
+
 
 /* a fixed-pitch font: the platform's choice when it is one (the offscreen
  * platform and some desktops answer with a proportional font), else
@@ -598,8 +630,14 @@ QFont mq_font_from_xlfd (const QString &name, bool *ok)
     int pixel = parts[7].toInt (&pok);
     if (pok && pixel > 0) f.setPixelSize (pixel);
     else if (parts.size () > 8) {
+      /* a point size: the X server picks a bitmap font of the resolution
+       * asked, or else the 75 dpi one (the first in its font path) - 12
+       * points are 12 pixels, not the 16 of a 96 dpi screen */
       int point = parts[8].toInt (&pok);
-      if (pok && point > 0) f.setPointSizeF (point / 10.0);
+      int res = parts.size () > 10 ? parts[10].toInt () : 0;
+      if (res <= 0 && parts.size () > 9) res = parts[9].toInt ();
+      if (res <= 0) res = 75;
+      if (pok && point > 0) f.setPixelSize (qMax (1, qRound (point * res / 720.0)));
     }
     return f;
   }
@@ -634,8 +672,18 @@ static int x_text_width (const QFont &f, const QString &t)
   return w;
 }
 
+/* a BDF font's struct: its own metrics (make_font_struct sends them here) */
+static XFontStruct *bdf_font_struct (Font fid, const MqBdfFont *bf)
+{
+  auto *fs = (XFontStruct *) calloc (1, sizeof (XFontStruct));
+  fs->fid = fid;
+  mq_bdf_fill_struct (bf, fs);
+  return fs;
+}
+
 static XFontStruct *make_font_struct (Font fid, const QFont &f)
 {
+  if (MqBdfFont *bf = bdf_for (fid)) return bdf_font_struct (fid, bf);
   QFontMetrics fm (f);
   auto *fs = (XFontStruct *) calloc (1, sizeof (XFontStruct));
   fs->fid = fid;
@@ -1122,7 +1170,7 @@ static Window create_window (Window parent, int x, int y, unsigned int w, unsign
   r.qw = qw;
   r.background = background;
   if (attrs && (valuemask & CWEventMask)) r.event_mask = attrs->event_mask;
-  if (attrs && (valuemask & CWCursor) && attrs->cursor) qw->setCursor (mq_qcursor ((int) attrs->cursor - 1));
+  if (attrs && (valuemask & CWCursor) && attrs->cursor) qw->setCursor (cursor_for (attrs->cursor));
   return id;
 }
 
@@ -1881,14 +1929,68 @@ Cursor XCreateFontCursor (Display * a0_, unsigned int shape)
   }
 }
 
-Cursor XCreatePixmapCursor (Display * a0_, Pixmap a1_, Pixmap a2_, XColor * a3_, XColor * a4_, unsigned int a5_, unsigned int a6_) { MQ_FWD (XCreatePixmapCursor, a0_, a0_, a1_, a2_, a3_, a4_, a5_, a6_); return 1 + Qt::ArrowCursor; }
-Cursor XCreateGlyphCursor (Display * a0_, Font a1_, Font a2_, unsigned int a3_, unsigned int a4_, XColor _Xconst * a5_, XColor _Xconst * a6_) { MQ_FWD (XCreateGlyphCursor, a0_, a0_, a1_, a2_, a3_, a4_, a5_, a6_); return 1 + Qt::ArrowCursor; }
+/* a cursor from two bitmaps: source (1: foreground, 0: background) and
+ * mask (1: drawn); hot spot at (hx, hy) of the source */
+static Cursor make_cursor (const QImage &src, const QImage &mask, const XColor *fg, const XColor *bg, int hx, int hy)
+{
+  if (src.isNull ()) return 1 + Qt::ArrowCursor;
+  QImage img (src.size (), QImage::Format_ARGB32);
+  QRgb f = fg ? qRgb (fg->red >> 8, fg->green >> 8, fg->blue >> 8) : qRgb (0, 0, 0);
+  QRgb b = bg ? qRgb (bg->red >> 8, bg->green >> 8, bg->blue >> 8) : qRgb (255, 255, 255);
+  for (int y = 0; y < img.height (); y++)
+    for (int x = 0; x < img.width (); x++) {
+      bool on = mask.isNull () || (x < mask.width () && y < mask.height () && mask.pixelIndex (x, y));
+      img.setPixel (x, y, !on ? 0 : src.pixelIndex (x, y) ? f : b);
+    }
+  Cursor id = alloc_id ();
+  custom_cursors ().insert (id, QCursor (QPixmap::fromImage (img), hx, hy));
+  return id;
+}
+
+static QImage depth1_bits (Pixmap p)   /* a bitmap as Format_Mono (1: set) */
+{
+  if (!p || p == None || !drawables ().contains (p)) return QImage ();
+  QImage m = mq_set_bits (drawables ().value (p).image).toImage ().convertToFormat (QImage::Format_Mono);
+  /* mq_set_bits: set bits are color1 (black) in the QBitmap */
+  QImage out (m.size (), QImage::Format_Mono);
+  out.setColor (0, 0); out.setColor (1, 1);
+  for (int y = 0; y < m.height (); y++)
+    for (int x = 0; x < m.width (); x++) out.setPixel (x, y, qGray (m.pixel (x, y)) < 128 ? 1 : 0);
+  return out;
+}
+
+Cursor XCreatePixmapCursor (Display * a0_, Pixmap src, Pixmap mask, XColor *fg, XColor *bg, unsigned int hx, unsigned int hy)
+{ MQ_FWD (XCreatePixmapCursor, a0_, a0_, src, mask, fg, bg, hx, hy);
+  return make_cursor (depth1_bits (src), depth1_bits (mask), fg, bg, (int) hx, (int) hy);
+}
+
+/* glyphs of a (BDF) font: the source character's origin is the hot spot */
+Cursor XCreateGlyphCursor (Display * a0_, Font sfont, Font mfont, unsigned int sc, unsigned int mc, XColor _Xconst *fg, XColor _Xconst *bg)
+{ MQ_FWD (XCreateGlyphCursor, a0_, a0_, sfont, mfont, sc, mc, fg, bg);
+  MqBdfFont *sf = bdf_for (sfont), *mf = mfont ? bdf_for (mfont) : nullptr;
+  const MqBdfGlyph *s = sf ? mq_bdf_glyph (sf, (int) sc) : nullptr;
+  if (!s) return 1 + Qt::ArrowCursor;
+  const MqBdfGlyph *m = mf ? mq_bdf_glyph (mf, (int) mc) : nullptr;
+  /* both on the source's bounding box */
+  QImage src = s->bits, msk;
+  if (m) {
+    msk = QImage (src.size (), QImage::Format_Mono);
+    msk.setColor (0, 0); msk.setColor (1, 1);
+    msk.fill (0);
+    for (int y = 0; y < m->h; y++)
+      for (int x = 0; x < m->w; x++) {
+        int tx = x + m->xoff - s->xoff, ty = y + (s->h + s->yoff) - (m->h + m->yoff);
+        if (tx >= 0 && ty >= 0 && tx < msk.width () && ty < msk.height () && m->bits.pixelIndex (x, y)) msk.setPixel (tx, ty, 1);
+      }
+  }
+  return make_cursor (src, msk, fg, bg, -s->xoff, s->h + s->yoff);
+}
 int XFreeCursor (Display * a0_, Cursor a1_) { MQ_FWD (XFreeCursor, a0_, a0_, a1_); return 1; }
 
 int XDefineCursor (Display * a0_, Window w, Cursor c)
 { MQ_FWD (XDefineCursor, a0_, a0_, w, c);
   if (QWidget *qw = window_widget (w)) {
-    if (c) qw->setCursor (mq_qcursor ((int) c - 1)); else qw->unsetCursor ();
+    if (c) qw->setCursor (cursor_for (c)); else qw->unsetCursor ();
   }
   return 1;
 }
@@ -2174,6 +2276,20 @@ static QHash<Drawable, QList<TextMark>> &text_marks ()
 
 static void draw_text (Drawable d, GC gc, int x, int y, const QString &text, bool image)
 {
+  if (MqBdfFont *bf = gc ? bdf_for (gc->v.font) : nullptr) {
+    GcPainter g (d, gc, false, true);
+    if (!g.ok) return;
+    QVector<uint> codes = char_codes (text);
+    int depth = drawables ().value (d).depth;
+    if (image)   /* the font's whole height, under the string's advance */
+      g.p.fillRect (x, y - bf->ascent, mq_bdf_text_width (bf, codes.constData (), codes.size ()), bf->ascent + bf->descent,
+                    gc_color (gc->v.background, depth));
+    QColor fg = g.p.pen ().color ();
+    QPoint o;
+    QImage ink = mq_bdf_render (bf, codes.constData (), codes.size (), fg.rgb (), &o);
+    if (!ink.isNull ()) g.p.drawImage (x + o.x (), y + o.y (), ink);
+    return;
+  }
   QFont f = mq_font_for (gc->v.font);
   QImage *img = target (d);
   bool plain = !image && img && gc && gc->v.function == GXcopy && !gc->has_clip_rects
@@ -2500,6 +2616,14 @@ int XPutImage (Display * a0_, Drawable d, GC gc, XImage *im, int sx, int sy, int
 /* ---------- fonts ---------- */
 Font XLoadFont (Display * a0_, _Xconst char *name)
 { MQ_FWD (XLoadFont, a0_, a0_, name);
+  if (MqBdfFont *bf = name ? mq_bdf_open (QString::fromLatin1 (name)) : nullptr) {
+    Font id = alloc_id ();
+    bdf_fonts ().insert (id, bf);
+    QFont f = QFontDatabase::systemFont (QFontDatabase::GeneralFont);
+    f.setPixelSize (qMax (1, bf->ascent + bf->descent - 2));
+    fonts ().insert (id, f);
+    return id;
+  }
   bool ok;
   QFont f = mq_font_from_xlfd (QString::fromLatin1 (name), &ok);
   Font id = alloc_id ();
@@ -2515,11 +2639,15 @@ XFontStruct *XLoadQueryFont (Display *d, _Xconst char *name)
   return make_font_struct (id, mq_font_for (id));
 }
 
-int XFreeFont (Display * a0_, XFontStruct *fs) { MQ_FWD (XFreeFont, a0_, a0_, fs); if (fs) { fonts ().remove (fs->fid); free (fs->per_char); free (fs); } return 1; }
-int XUnloadFont (Display * a0_, Font f) { MQ_FWD (XUnloadFont, a0_, a0_, f); fonts ().remove (f); return 1; }
+int XFreeFont (Display * a0_, XFontStruct *fs) { MQ_FWD (XFreeFont, a0_, a0_, fs); if (fs) { fonts ().remove (fs->fid); bdf_fonts ().remove (fs->fid); free (fs->per_char); free (fs); } return 1; }
+int XUnloadFont (Display * a0_, Font f) { MQ_FWD (XUnloadFont, a0_, a0_, f); fonts ().remove (f); bdf_fonts ().remove (f); return 1; }
 
 int XTextWidth (XFontStruct *fs, _Xconst char *s, int len)
 {
+  if (MqBdfFont *bf = fs ? bdf_for (fs->fid) : nullptr) {
+    QVector<uint> c = char_codes (QString::fromLatin1 (s, len));
+    return mq_bdf_text_width (bf, c.constData (), c.size ());
+  }
   return x_text_width (mq_font_for (fs ? fs->fid : 0), QString::fromLatin1 (s, len));
 }
 
@@ -2527,11 +2655,25 @@ int XTextWidth16 (XFontStruct *fs, _Xconst XChar2b *s, int len)
 {
   QString t;
   for (int i = 0; i < len; i++) t += QChar ((s[i].byte1 << 8) | s[i].byte2);
+  if (MqBdfFont *bf = fs ? bdf_for (fs->fid) : nullptr) {
+    QVector<uint> c = char_codes (t);
+    return mq_bdf_text_width (bf, c.constData (), c.size ());
+  }
   return x_text_width (mq_font_for (fs ? fs->fid : 0), t);
 }
 
 int XTextExtents (XFontStruct *fs, _Xconst char *s, int len, int *dir, int *ascent, int *descent, XCharStruct *overall)
 {
+  if (MqBdfFont *bf = fs ? bdf_for (fs->fid) : nullptr) {
+    QVector<uint> c = char_codes (QString::fromLatin1 (s, len));
+    XCharStruct o;
+    mq_bdf_extents (bf, c.constData (), c.size (), &o);
+    if (dir) *dir = FontLeftToRight;
+    if (ascent) *ascent = bf->ascent;
+    if (descent) *descent = bf->descent;
+    if (overall) *overall = o;
+    return 1;
+  }
   QFontMetrics fm (mq_font_for (fs ? fs->fid : 0));
   QString t = QString::fromLatin1 (s, len);
   QRect br = fm.boundingRect (t);
@@ -2550,6 +2692,15 @@ int XTextExtents (XFontStruct *fs, _Xconst char *s, int len, int *dir, int *asce
 
 char **XListFonts (Display * a0_, _Xconst char *pattern, int a2_, int *count)
 { MQ_FWD (XListFonts, a0_, a0_, pattern, a2_, count);
+  QStringList bdf = pattern ? mq_bdf_list (QString::fromLatin1 (pattern)) : QStringList ();
+  if (!bdf.isEmpty ()) {   /* bitmap fonts by their own names */
+    int n = qMin ((int) bdf.size (), qMax (1, a2_));
+    char **list = (char **) malloc ((n + 1) * sizeof (char *));
+    for (int i = 0; i < n; i++) list[i] = strdup (bdf[i].toLatin1 ().constData ());
+    list[n] = nullptr;
+    *count = n;
+    return list;
+  }
   char **list = (char **) malloc (2 * sizeof (char *));
   list[0] = strdup (pattern ? pattern : "fixed");
   list[1] = nullptr;
