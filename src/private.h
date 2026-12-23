@@ -273,6 +273,10 @@ struct MqEventQueue : QList<XEvent> {
   void clear () { QList::clear (); sync (); }
 };
 MqEventQueue &mq_event_queue ();
+/* while we run Qt's event loop for a program on Xlib: XView's read()
+ * (xview_compat.c) then leaves Qt's own reads alone */
+extern "C" int mq_qt_depth;
+struct MqQtRun { MqQtRun () { mq_qt_depth++; } ~MqQtRun () { mq_qt_depth--; } };
 void mq_queue_xevent (const XEvent &e);
 EventMask mq_event_mask_for (const XEvent *e);
 /* the connection's descriptor (xconn.cpp) */

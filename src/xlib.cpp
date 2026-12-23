@@ -200,6 +200,8 @@ struct DrawableRec {
   QHash<Atom, XSizeHints> size_hints;   /* XSetWMSizeHints for other properties (WM_ZOOM_HINTS) */
   long event_mask = 0;           /* XSelectInput (windows a program created) */
   bool delete_protocol = false;  /* WM_DELETE_WINDOW in XSetWMProtocols */
+  int border_width = 0;          /* X window border (child windows: drawn by the parent) */
+  unsigned long border_pixel = 0;
 };
 
 static QHash<XID, DrawableRec> &drawables ()
@@ -209,6 +211,17 @@ static QHash<XID, DrawableRec> &drawables ()
 }
 
 bool mq_foreign_places_children (Widget parent);
+
+/* A child window's border is outside it, as in X: the window (its
+ * QWidget) sits border_width in from the position programs give and get,
+ * and the parent paints the border round it. Top-level windows have the
+ * window manager's frame instead. */
+static int border_of (Window w)
+{
+  auto it = drawables ().constFind (w);
+  if (it == drawables ().constEnd () || !it->qw || it->qw->isWindow ()) return 0;
+  return it->border_width;
+}
 
 Window mq_window_for (Widget w)
 {
@@ -245,6 +258,16 @@ static QWidget *window_widget (Window win)
 }
 
 QWidget *mq_window_qwidget (Window win) { return window_widget (win); }
+
+/* the windows programs created, shown ones only (for the test script's
+ * look-ups in XView's panels) */
+extern "C" int mq_xwindow_list (unsigned long *out, int max)
+{
+  int n = 0;
+  for (auto it = drawables ().constBegin (); it != drawables ().constEnd () && n < max; ++it)
+    if (it->qw && it->qw->isVisible () && !it->widget) out[n++] = it.key ();
+  return n;
+}
 
 /* HiDPI: a window's backing image has the widget's device pixel ratio, so
  * what programs draw with Xlib is sharp; programs still see X pixels (the
@@ -545,7 +568,8 @@ static QVector<uint> char_codes (const QString &t)
  * are 1 + a Qt cursor shape */
 static QHash<Cursor, QCursor> &custom_cursors ()
 {
-  static QHash<Cursor, QCursor> h;
+  /* never destroyed: QCursors outlive Qt otherwise (exit-time crash) */
+  static QHash<Cursor, QCursor> &h = *new QHash<Cursor, QCursor>;
   return h;
 }
 
@@ -1035,7 +1059,30 @@ protected:
     qreal d = img->devicePixelRatio ();
     QRectF src (pe->rect ().x () * d, pe->rect ().y () * d, pe->rect ().width () * d, pe->rect ().height () * d);
     p.drawImage (QRectF (pe->rect ()), *img, src);
+    /* the borders of child windows */
+    for (QObject *o : children ()) {
+      MqXWindow *c = of (qobject_cast<QWidget *> (o));
+      if (!c || c->isWindow () || !c->isVisible ()) continue;
+      auto it = drawables ().constFind (c->id);
+      if (it == drawables ().constEnd () || it->border_width <= 0) continue;
+      int b = it->border_width;
+      QRect g = c->geometry ();
+      QRegion ring = QRegion (g.adjusted (-b, -b, b, b)) - QRegion (g);
+      p.setClipRegion (ring & pe->region ());
+      p.fillRect (g.adjusted (-b, -b, b, b), mq_color (it->border_pixel));
+    }
   }
+public:
+  void border_changed ()   /* a child moved or resized: its parent repaints the border */
+  {
+    if (isWindow () || !parentWidget ()) return;
+    int b = border_of (id);
+    QRect now = geometry ().adjusted (-b - 1, -b - 1, b + 1, b + 1);
+    parentWidget ()->update (now.united (last_outer));
+    last_outer = now;
+  }
+  QRect last_outer;
+protected:
   void structure (int type)
   {
     if (!(mask () & StructureNotifyMask)) return;
@@ -1046,8 +1093,10 @@ protected:
       xe.xconfigure.event = id;
       /* a top-level window: where it is on the screen */
       QPoint at = isWindow () ? geometry ().topLeft () : pos ();
-      xe.xconfigure.x = at.x ();
-      xe.xconfigure.y = at.y ();
+      int b = border_of (id);
+      xe.xconfigure.x = at.x () - b;
+      xe.xconfigure.y = at.y () - b;
+      xe.xconfigure.border_width = b;
       xe.xconfigure.width = width ();
       xe.xconfigure.height = height ();
     } else xe.xmap.event = id;
@@ -1057,11 +1106,12 @@ protected:
   void resizeEvent (QResizeEvent *e) override
   {
     mq_window_resize (id, e->size ().width (), e->size ().height ());
+    border_changed ();
     exposed = false;
     structure (ConfigureNotify);
     update ();
   }
-  void moveEvent (QMoveEvent *) override { if (isWindow ()) structure (ConfigureNotify); }
+  void moveEvent (QMoveEvent *) override { if (isWindow ()) structure (ConfigureNotify); else border_changed (); }
   void showEvent (QShowEvent *) override { exposed = false; structure (MapNotify); }
   void hideEvent (QHideEvent *) override { structure (UnmapNotify); }
   void closeEvent (QCloseEvent *ce) override
@@ -1153,7 +1203,7 @@ protected:
 
 /* ---------- windows ---------- */
 static Window create_window (Window parent, int x, int y, unsigned int w, unsigned int h, unsigned long background,
-                             XSetWindowAttributes *attrs, unsigned long valuemask)
+                             XSetWindowAttributes *attrs, unsigned long valuemask, int bw = 0, unsigned long border = 0)
 {
   if (!s_wm_protocols) {
     s_wm_protocols = XInternAtom (mq_display, "WM_PROTOCOLS", False);
@@ -1166,7 +1216,10 @@ static Window create_window (Window parent, int x, int y, unsigned int w, unsign
   /* menus and other windows the window manager must leave alone */
   if (!pw && attrs && (valuemask & CWOverrideRedirect) && attrs->override_redirect)
     qw->setWindowFlags (Qt::ToolTip | Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
-  qw->setGeometry (x, y, qMax (1u, w), qMax (1u, h));
+  if (pw) { r.border_width = qMax (0, bw); r.border_pixel = border; }
+  if (attrs && (valuemask & CWBorderPixel)) r.border_pixel = attrs->border_pixel;
+  int b = pw ? r.border_width : 0;
+  qw->setGeometry (x + b, y + b, qMax (1u, w), qMax (1u, h));
   r.qw = qw;
   r.background = background;
   if (attrs && (valuemask & CWEventMask)) r.event_mask = attrs->event_mask;
@@ -1176,13 +1229,13 @@ static Window create_window (Window parent, int x, int y, unsigned int w, unsign
 
 Window XCreateSimpleWindow (Display * a0_, Window parent, int x, int y, unsigned int w, unsigned int h, unsigned int a6_, unsigned long a7_, unsigned long background)
 { MQ_FWD (XCreateSimpleWindow, a0_, a0_, parent, x, y, w, h, a6_, a7_, background);
-  return create_window (parent, x, y, w, h, background, nullptr, 0);
+  return create_window (parent, x, y, w, h, background, nullptr, 0, (int) a6_, a7_);
 }
 
 Window XCreateWindow (Display *d, Window parent, int x, int y, unsigned int w, unsigned int h, unsigned int bw, int a7_, unsigned int a8_, Visual * a9_, unsigned long valuemask, XSetWindowAttributes *attrs)
 { MQ_FWD (XCreateWindow, d, d, parent, x, y, w, h, bw, a7_, a8_, a9_, valuemask, attrs);
   unsigned long bg = attrs && (valuemask & CWBackPixel) ? attrs->background_pixel : 0xffffff;
-  return create_window (parent, x, y, w, h, bg, attrs, valuemask);
+  return create_window (parent, x, y, w, h, bg, attrs, valuemask, (int) bw);
 }
 
 int XDestroyWindow (Display * a0_, Window w)
@@ -1245,18 +1298,24 @@ int XUnmapWindow (Display * a0_, Window w)
 int XRaiseWindow (Display * a0_, Window w) { MQ_FWD (XRaiseWindow, a0_, a0_, w); if (QWidget *qw = window_widget (w)) qw->raise (); return 1; }
 int XLowerWindow (Display * a0_, Window w) { MQ_FWD (XLowerWindow, a0_, a0_, w); if (QWidget *qw = window_widget (w)) qw->lower (); return 1; }
 int XIconifyWindow (Display * a0_, Window w, int a2_) { MQ_FWD (XIconifyWindow, a0_, a0_, w, a2_); if (QWidget *qw = window_widget (w)) qw->window ()->showMinimized (); return 1; }
-int XMoveWindow (Display * a0_, Window w, int x, int y) { MQ_FWD (XMoveWindow, a0_, a0_, w, x, y); if (QWidget *qw = window_widget (w)) qw->move (x, y); return 1; }
+int XMoveWindow (Display * a0_, Window w, int x, int y) { MQ_FWD (XMoveWindow, a0_, a0_, w, x, y); if (QWidget *qw = window_widget (w)) qw->move (x + border_of (w), y + border_of (w)); return 1; }
 int XResizeWindow (Display * a0_, Window w, unsigned int width, unsigned int height) { MQ_FWD (XResizeWindow, a0_, a0_, w, width, height); if (QWidget *qw = window_widget (w)) qw->resize (width, height); return 1; }
 int XConfigureWindow (Display * a0_, Window w, unsigned int mask, XWindowChanges *c)
 { MQ_FWD (XConfigureWindow, a0_, a0_, w, mask, c);
   QWidget *qw = window_widget (w);
   if (!qw || !c) return 1;
-  QRect g = qw->geometry ();
+  int b = border_of (w);
+  QRect g = qw->geometry ().translated (-b, -b);   /* X's position: the border's corner */
   if (mask & CWX) g.moveLeft (c->x);
   if (mask & CWY) g.moveTop (c->y);
   if (mask & CWWidth) g.setWidth (c->width);
   if (mask & CWHeight) g.setHeight (c->height);
-  if (mask & (CWX | CWY | CWWidth | CWHeight)) qw->setGeometry (g);
+  if ((mask & CWBorderWidth) && !qw->isWindow ()) {
+    drawables ()[w].border_width = qMax (0, c->border_width);
+    b = c->border_width;
+  }
+  if (mask & (CWX | CWY | CWWidth | CWHeight | CWBorderWidth)) qw->setGeometry (g.translated (b, b));
+  if (mask & CWBorderWidth) if (MqXWindow *x = MqXWindow::of (qw)) x->border_changed ();
   if (mask & CWStackMode) { if (c->stack_mode == Above) qw->raise (); else if (c->stack_mode == Below) qw->lower (); }
   return 1;
 }
@@ -1274,7 +1333,7 @@ int XReparentWindow (Display * a0_, Window a1_, Window a2_, int a3_, int a4_)
 
 int XMoveResizeWindow (Display * a0_, Window w, int x, int y, unsigned int width, unsigned int height)
 { MQ_FWD (XMoveResizeWindow, a0_, a0_, w, x, y, width, height);
-  if (QWidget *qw = window_widget (w)) qw->setGeometry (x, y, width, height);
+  if (QWidget *qw = window_widget (w)) qw->setGeometry (x + border_of (w), y + border_of (w), width, height);
   return 1;
 }
 
@@ -1311,13 +1370,27 @@ int XSetWindowBackground (Display * a0_, Window w, unsigned long pixel)
 }
 
 int XSetWindowBackgroundPixmap (Display * a0_, Window a1_, Pixmap a2_) { MQ_FWD (XSetWindowBackgroundPixmap, a0_, a0_, a1_, a2_); return 1; }
-int XSetWindowBorder (Display * a0_, Window a1_, unsigned long a2_) { MQ_FWD (XSetWindowBorder, a0_, a0_, a1_, a2_); return 1; }
-int XSetWindowBorderWidth (Display * a0_, Window a1_, unsigned int a2_) { MQ_FWD (XSetWindowBorderWidth, a0_, a0_, a1_, a2_); return 1; }
+int XSetWindowBorder (Display * a0_, Window w, unsigned long pixel)
+{ MQ_FWD (XSetWindowBorder, a0_, a0_, w, pixel);
+  auto it = drawables ().find (w);
+  if (it == drawables ().end ()) return 0;
+  it->border_pixel = pixel;
+  if (MqXWindow *x = MqXWindow::of (it->qw)) x->border_changed ();
+  return 1;
+}
+int XSetWindowBorderWidth (Display *d, Window w, unsigned int width)
+{ MQ_FWD (XSetWindowBorderWidth, d, d, w, width);
+  XWindowChanges c;
+  c.border_width = (int) width;
+  return XConfigureWindow (d, w, CWBorderWidth, &c);
+}
 
 int XChangeWindowAttributes (Display *d, Window w, unsigned long mask, XSetWindowAttributes *a)
 { MQ_FWD (XChangeWindowAttributes, d, d, w, mask, a);
   if (mask & CWBackPixel) XSetWindowBackground (d, w, a->background_pixel);
   if (mask & CWCursor) XDefineCursor (d, w, a->cursor);
+  if (mask & CWBorderPixel) XSetWindowBorder (d, w, a->border_pixel);
+  if (mask & CWEventMask) XSelectInput (d, w, a->event_mask);
   return 1;
 }
 
@@ -1334,7 +1407,9 @@ Status XGetWindowAttributes (Display * a0_, Window w, XWindowAttributes *a)
   a->bit_gravity = NorthWestGravity;
   if (w == ROOT_WINDOW) { a->width = s_screen.width; a->height = s_screen.height; a->map_state = IsViewable; return 1; }
   if (!qw) return 0;
-  a->x = qw->x (); a->y = qw->y (); a->width = qw->width (); a->height = qw->height ();
+  int b = border_of (w);
+  a->x = qw->x () - b; a->y = qw->y () - b; a->width = qw->width (); a->height = qw->height ();
+  a->border_width = b;
   a->map_state = qw->isVisible () ? IsViewable : IsUnmapped;
   return 1;
 }
@@ -1342,13 +1417,13 @@ Status XGetWindowAttributes (Display * a0_, Window w, XWindowAttributes *a)
 Status XGetGeometry (Display * a0_, Drawable d, Window *root, int *x, int *y, unsigned int *w, unsigned int *h, unsigned int *bw, unsigned int *depth)
 { MQ_FWD (XGetGeometry, a0_, a0_, d, root, x, y, w, h, bw, depth);
   if (root) *root = ROOT_WINDOW;
-  if (bw) *bw = 0;
+  if (bw) *bw = (unsigned) border_of (d);
   auto it = drawables ().constFind (d);
   int dx = 0, dy = 0, dw = 1, dh = 1, dd = 24;
   if (d == ROOT_WINDOW) { dw = s_screen.width; dh = s_screen.height; }
   else if (it != drawables ().constEnd ()) {
     if (it->pixmap) { dw = it->image.width (); dh = it->image.height (); dd = it->depth; }
-    else if (QWidget *qw = window_widget (d)) { dx = qw->x (); dy = qw->y (); dw = qw->width (); dh = qw->height (); }
+    else if (QWidget *qw = window_widget (d)) { dx = qw->x () - border_of (d); dy = qw->y () - border_of (d); dw = qw->width (); dh = qw->height (); }
   } else return 0;
   if (x) *x = dx; if (y) *y = dy; if (w) *w = dw; if (h) *h = dh; if (depth) *depth = dd;
   return 1;
@@ -1817,7 +1892,7 @@ Status XSendEvent (Display * a0_, Window w, Bool, long, XEvent *e)
  * them lets Qt run first. Programs that wait in select() on the
  * connection (XForms) get a descriptor that becomes readable when Qt has
  * something to do: see mq_wake_connection below. */
-static void run_qt () { mq_ensure_app (); mq_connection_idle (false); QCoreApplication::processEvents (QEventLoop::AllEvents); }
+static void run_qt () { mq_ensure_app (); mq_connection_idle (false); MqQtRun r; QCoreApplication::processEvents (QEventLoop::AllEvents); }
 
 /* the first queued event that matches, taken out of the queue */
 static bool take_event (XEvent *out, const std::function<bool (const XEvent &)> &match)
@@ -1840,6 +1915,7 @@ static void wait_event (XEvent *out, const std::function<bool (const XEvent &)> 
 {
   mq_ensure_app ();
   mq_connection_idle (false);
+  MqQtRun r;
   while (!take_event (out, match)) QCoreApplication::processEvents (QEventLoop::WaitForMoreEvents);
 }
 
@@ -3171,6 +3247,9 @@ int XReadBitmapFileData (_Xconst char *filename, unsigned int *w, unsigned int *
 }
 
 /* ---------- locale text ---------- */
+/* the C locale's codeset: glibc's name for ASCII, and musl's */
+static bool c_codeset (const char *cs) { return !strcasecmp (cs, "ANSI_X3.4-1968") || !strcasecmp (cs, "ASCII"); }
+
 static bool utf8_locale ()
 {
   const char *cs = nl_langinfo (CODESET);
@@ -3213,7 +3292,7 @@ QString mq_mb_decode (const char *s, int len)
   if (!utf8_locale ()) {
     /* another 8-bit codeset than Latin-1 (KOI8-R ...) */
     const char *cs = nl_langinfo (CODESET);
-    if (cs && *cs && strcasecmp (cs, "ANSI_X3.4-1968") && strcasecmp (cs, "ISO-8859-1")) {
+    if (cs && *cs && !c_codeset (cs) && strcasecmp (cs, "ISO-8859-1")) {
       auto local = QStringDecoder (cs, QStringDecoder::Flag::Stateless);
       if (local.isValid ()) {
         QString t = local.decode (b);
@@ -3231,7 +3310,7 @@ QByteArray mq_mb_encode (const QString &s)
   bool latin1 = true;
   for (QChar c : s) if (c.unicode () > 0xff) { latin1 = false; break; }
   const char *cs = nl_langinfo (CODESET);
-  if (!latin1 && cs && strcasecmp (cs, "ANSI_X3.4-1968")) {
+  if (!latin1 && cs && !c_codeset (cs)) {
     auto enc = QStringEncoder (cs, QStringEncoder::Flag::Stateless);
     if (enc.isValid ()) { QByteArray b = enc.encode (s); if (!enc.hasError ()) return b; }
   }

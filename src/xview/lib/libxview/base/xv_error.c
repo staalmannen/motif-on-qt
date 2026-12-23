@@ -176,8 +176,9 @@ xv_error_format(object, avlist)
 	}
     }
     if (pkg_name)
-	sprintf(msg, XV_MSG("%s (%s package)\n"), 
-		msg, pkg_name);
+	/* not sprintf (msg, ..., msg, ...): the copy overlaps its source */
+	sprintf(msg + strlen(msg), XV_MSG(" (%s package)\n"), 
+		pkg_name);
     else
 	strcat(msg, "\n");
     return msg;

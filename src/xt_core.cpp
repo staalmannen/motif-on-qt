@@ -4,6 +4,7 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
+#include <clocale>
 
 #include <cstring>
 #include <cstdlib>
@@ -88,8 +89,13 @@ void mq_ensure_app (int *argc, char **argv)
   if (!QCoreApplication::instance ()) {
     static int static_argc = 1;
     static char *static_argv[] = { (char *) "motif", nullptr };
+    /* Qt (6.5 on) switches a C or Latin-1 locale to C.UTF-8 as it starts;
+     * the program's text is in the locale it chose (Latin-1 bytes in the
+     * C locale come back as they went in), so that one comes back */
+    QByteArray ctype = setlocale (LC_CTYPE, nullptr);
     if (argc && argv) new QApplication (*argc, argv);
     else new QApplication (static_argc, static_argv);
+    if (ctype != setlocale (LC_CTYPE, nullptr)) setlocale (LC_CTYPE, ctype.constData ());
     qApp->setQuitOnLastWindowClosed (false);
     /* Headless testing: MOTIFQT_AUTOQUIT=<ms> exits after that long, saving
      * the top-level windows to MOTIFQT_SCREENSHOT (a .png path) first. */

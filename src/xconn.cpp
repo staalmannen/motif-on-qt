@@ -24,6 +24,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+#include <sys/syscall.h>
 
 namespace {
 
@@ -42,10 +43,11 @@ void make_pipe (int p[2])
   if (pipe2 (p, O_CLOEXEC | O_NONBLOCK) != 0) p[0] = p[1] = -1;
 }
 
+/* the system call: read() may be XView's notifier (xview_compat.c) */
 void drain (int fd)
 {
   char buf[256];
-  while (fd >= 0 && read (fd, buf, sizeof buf) > 0) {}
+  while (fd >= 0 && syscall (SYS_read, fd, buf, sizeof buf) > 0) {}
 }
 
 void watcher ()
@@ -97,6 +99,8 @@ bool qt_wait_set (std::vector<pollfd> &fds, int &timeout)
 }
 
 }
+
+extern "C" { int mq_qt_depth = 0; }
 
 int mq_connection_fd ()
 {

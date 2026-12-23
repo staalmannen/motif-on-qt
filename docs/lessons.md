@@ -169,6 +169,38 @@ Things that cost time once; check here before debugging something similar.
 - Grace's configure tests Motif with `XmRegisterConverters` and reads
   `_XmVersionString`; Motif exports both without declaring the first.
 
+## Lessons from XView
+
+- XView reads the event queue's length straight from the display
+  (`QLength`, `dpy->qlen`): our queue keeps that field current. It pings
+  with `XSync` after `XPending` found nothing, so `XSync` arms the
+  connection watch too.
+- XView selects input with `XChangeWindowAttributes (CWEventMask)`, not
+  only `XSelectInput`. Before that was honoured, only clicks its passive
+  button grabs caught got through, which hid the gap: menus did not open.
+- Its notifier replaces `read`, `select` and `fcntl` for the whole process.
+  In dispatch mode a `read()` from any thread (our connection watcher,
+  Qt's) re-enters it and corrupts it. They are built under other names;
+  `src/xview_compat.c` sends only the main thread, outside Qt's event
+  loop, through them. Its `fcntl` takes the argument as an `int`, which
+  cuts pointers in half on 64-bit systems: only `F_GETFL`/`F_SETFL` go to it.
+- It walks descriptors up to `getdtablesize()` through `fd_set`s: with a
+  raised limit (containers allow 20000 and more) glibc's fortify check
+  aborts. Ours stops at `FD_SETSIZE`; real XView needs `ulimit -n 1024`.
+- The fork builds 32-bit even on x86_64 (its `host.def`). Built 64-bit,
+  real XView overwrote the stack where `XFindContext` stores a pointer in
+  an enum (`src/xview/patches/01-lp64-xfindcontext.patch`, applied to ours).
+- OPEN LOOK draws with fonts that are pictures (glyph and cursor fonts):
+  our Xlib reads their BDF files and draws the bitmaps. XLFD point sizes
+  with `*` resolution give 75 dpi pixels, as the X server's bitmap fonts do.
+- Child windows have X borders outside them: the parent paints them.
+- musl: `TIOCSWINSZ` and friends need `<sys/ioctl.h>`, `va_list` is an
+  array (`va_copy`), no `sys_errlist`, no GNU regex internals
+  (`src/xview_port.h`, `xview_compat.c`, `patches/02-musl.patch`); no
+  `getwd` or `sigsetmask` for its clients; and `sprintf (msg, "%s ...",
+  msg)`, which glibc happens to survive, loses the message
+  (`patches/03-overlapping-sprintf.patch`).
+
 ## Build and link
 
 - Generated tables: names/types only defined in Motif's private headers
@@ -198,6 +230,10 @@ Things that cost time once; check here before debugging something similar.
   platform window exists, because handlers run last-registered first.
 - Debugging inside the Alpine root: an `apk add` of our own package stays
   installed, and abuild then builds against it instead of the new one.
+- Qt 6.5 and later switch a C or Latin-1 locale to C.UTF-8 when the
+  application starts (Ubuntu's 6.4 does not): `mq_ensure_app` puts the
+  program's `LC_CTYPE` back. musl names the C locale's codeset `ASCII`,
+  glibc `ANSI_X3.4-1968`.
 
 ## Testing
 

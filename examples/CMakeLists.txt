@@ -42,6 +42,16 @@ set_tests_properties (xawfaces PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen
 
 # XView and XForms programs, linked the way their Makefiles do
 motif_program (xforms_hello ${CMAKE_SOURCE_DIR}/examples/xforms_hello.c)
+if (MQ_BUILD_XVIEW)
+  # XView programs are K&R-era C and include <xview/...> from its install
+  motif_program (xview_test ${CMAKE_SOURCE_DIR}/tests/xview.c)
+  target_include_directories (xview_test PRIVATE ${CMAKE_BINARY_DIR}/xview-include ${TIRPC_INCLUDE_DIRS})
+  target_link_libraries (xview_test PRIVATE xview olgx)
+  add_dependencies (xview_test motif-on-qt-xview)
+  set_tests_properties (xview_test PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIFQT_AUTOQUIT=20000;MOTIFQT_SCRIPT=wait 500\\;click Quit"
+    TIMEOUT 10)
+endif ()
 target_link_libraries (xforms_hello PRIVATE forms)
 # a scripted click on Quit must end them through their own callbacks
 # (notify_stop, fl_finish): the auto-quit comes after the test's timeout

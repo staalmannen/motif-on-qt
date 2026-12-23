@@ -26,7 +26,7 @@ Xlib layer become high-priority Xlib work; the same discipline used for Athena a
 | Toolkit | Location            | Status |
 |---------|---------------------|--------|
 | XForms  | `src/xforms/`       | genuine XForms 1.2.4 library, unmodified, on our Xlib |
-| XView   | `src/xview/`        | README with recommended source trees and layout |
+| XView   | `src/xview/`        | genuine XView 3.2p1.4 (libxview, libolgx), on our Xlib; see `src/xview/README.md` |
 
 See the READMEs in those directories for exact vendor steps. The shims are built
 into `libmotif-on-qt.a` with the rest (one archive, link names `xview`, `olgx`,
@@ -74,6 +74,10 @@ already implemented for Motif managers. Resources come from the existing generat
 or from the Xaw `XtResource` lists.
 
 ## XView (OPEN LOOK)
+
+**Current state:** like XForms, the genuine library now runs on our Xlib
+(`src/xview/README.md`): the analysis below of a shim over Qt widgets
+stays as the design for a later, deeper integration.
 
 XView is **not** Xt-based. It provides an object-oriented C API with opaque handles,
 packages, and attribute lists (`xv_create`, `xv_set`, `xv_get`, …). The Notifier replaces
