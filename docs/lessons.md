@@ -196,7 +196,10 @@ Things that cost time once; check here before debugging something similar.
 - Child windows have X borders outside them: the parent paints them.
 - musl: `TIOCSWINSZ` and friends need `<sys/ioctl.h>`, `va_list` is an
   array (`va_copy`), no `sys_errlist`, no GNU regex internals
-  (`src/xview_port.h`, `xview_compat.c`, `patches/02-musl.patch`).
+  (`src/xview_port.h`, `xview_compat.c`, `patches/02-musl.patch`); no
+  `getwd` or `sigsetmask` for its clients; and `sprintf (msg, "%s ...",
+  msg)`, which glibc happens to survive, loses the message
+  (`patches/03-overlapping-sprintf.patch`).
 
 ## Build and link
 

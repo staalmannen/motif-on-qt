@@ -2,6 +2,8 @@
  * systems differ (built into the XView archive only). */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <signal.h>
+#include <string.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <sys/resource.h>
@@ -102,6 +104,28 @@ int linux_select (int width, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv
 #ifndef __GLIBC__
 int sys_fcntl (int fd, int cmd, int arg) { return syscall (SYS_fcntl, fd, cmd, (long) arg); }
 int sys_read (int fd, char *buf, off_t n) { return syscall (SYS_read, fd, buf, (size_t) n); }
+
+/* BSD calls XView's programs use that musl never had (textedit) */
+#include <limits.h>
+char *getwd (char *buf)
+{
+  if (getcwd (buf, PATH_MAX)) return buf;
+  strcpy (buf, strerror (errno));   /* getwd's error: the message, in buf */
+  return NULL;
+}
+
+int sigsetmask (int mask)
+{
+  sigset_t set, old;
+  int i, r = 0;
+  sigemptyset (&set);
+  for (i = 1; i < 32; i++)
+    if (mask & (1 << (i - 1))) sigaddset (&set, i);
+  sigprocmask (SIG_SETMASK, &set, &old);
+  for (i = 1; i < 32; i++)
+    if (sigismember (&old, i)) r |= 1 << (i - 1);
+  return r;
+}
 #endif
 
 /* The test script (mq_script.cpp) finds a panel item by its label: the

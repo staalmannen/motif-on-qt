@@ -27,6 +27,8 @@ The sources are unmodified except for `patches/` (already applied):
   builds 32-bit).
 - `02-musl.patch`: `va_copy`, `sigisemptyset` and POSIX `regcomp` where the
   code only knew glibc.
+- `03-overlapping-sprintf.patch`: its error messages were printed into
+  themselves, which musl's `sprintf` does not survive.
 
 Everything else is done around the sources: `src/xview_port.h` (included
 ahead of each source: headers musl does not bring along), `src/xview_compat.c`
