@@ -22,6 +22,7 @@ set (MQ_SOURCES
   src/xt_resources.cpp
   src/xt_events.cpp
   src/xlib.cpp
+  src/xconn.cpp
   src/xm_string.cpp
   src/xm_base.cpp
   src/xm_managers.cpp
@@ -35,13 +36,23 @@ set (MQ_SOURCES
   src/xaw_qt.cpp
   src/xpm.cpp
   src/xim.cpp
-  # XView and XForms (source-level subsets of their APIs, not the Sun or
-  # XForms 1.2 ABIs) on Qt widgets; libolgx draws OPEN LOOK chrome with
-  # QPainter. They share the application (and the headless hooks) with
-  # Motif and Athena
+  # XView (a source-level subset of its API, not the Sun ABI) on Qt
+  # widgets; libolgx draws OPEN LOOK chrome with QPainter. It shares the
+  # application (and the headless hooks) with Motif and Athena
   src/xview/xv_api.cpp
-  src/xview/olgx.cpp
-  src/xforms/fl_api.cpp)
+  src/xview/olgx.cpp)
+
+# XForms: the genuine XForms 1.2.4 library (LGPL), unmodified, on our Xlib.
+# Its sources include "include/forms.h" (our include/forms.h, the header
+# XForms' build assembles) and fd/ includes "../include/forms.h"
+file (GLOB MQ_XFORMS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms/fd/*.c)
+list (FILTER MQ_XFORMS_SOURCES EXCLUDE REGEX "vms_readdir\\.c$")   # VMS only, as in XForms' build
+set_source_files_properties (${MQ_XFORMS_SOURCES} PROPERTIES
+  INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/xforms;${CMAKE_CURRENT_SOURCE_DIR};${CMAKE_CURRENT_SOURCE_DIR}/src"
+  COMPILE_OPTIONS "-w;-DHAVE_CONFIG_H;-DMAKING_FORMS")
+list (APPEND MQ_SOURCES ${MQ_XFORMS_SOURCES} src/xforms_script.c)
+set_source_files_properties (src/xforms_script.c PROPERTIES
+  INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/xforms;${CMAKE_CURRENT_SOURCE_DIR}" COMPILE_OPTIONS "-DHAVE_CONFIG_H")
 
 # Xmu and the Athena widgets: the genuine MIT sources of libXmu 1.1.3 and
 # libXaw 1.0.16, running on our Xt like a program's own widget classes

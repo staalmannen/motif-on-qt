@@ -259,6 +259,15 @@ XmFontList mq_fontlist_from_string (const char *spec);
 
 /* events */
 bool mq_qt_to_xevent (Widget w, QEvent *e, XEvent *xe);
+bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe);
+/* the X event queue (xt_events.cpp): XNextEvent and its relatives read it */
+QList<XEvent> &mq_event_queue ();
+void mq_queue_xevent (const XEvent &e);
+EventMask mq_event_mask_for (const XEvent *e);
+/* the connection's descriptor (xconn.cpp) */
+int mq_connection_fd ();
+void mq_wake_connection ();
+void mq_connection_idle (bool idle);
 void mq_dispatch_handlers (Widget w, XEvent *xe, bool *consumed);
 void mq_run_translations (Widget w, XEvent *xe);
 XEvent *mq_current_event ();                   /* event that triggered the running callback */

@@ -1,14 +1,16 @@
-/* Small XForms-on-Qt client. Not the XForms 1.2 ABI.
- * cmake --build build --target xforms-hello && ./build/xforms-hello
+/* A small XForms program: the genuine XForms library, on Qt.
+ * cmake --build build --target xforms_hello && ./build/examples/xforms_hello
  */
 #include <forms.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 static void quit_cb(FL_OBJECT *obj, long arg)
 {
     (void)obj;
     (void)arg;
     fl_finish();
+    exit(0);
 }
 
 static void slider_cb(FL_OBJECT *obj, long arg)

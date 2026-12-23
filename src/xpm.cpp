@@ -278,6 +278,7 @@ char *XpmGetErrorString (int code)
 }
 
 int XpmLibraryVersion (void) { return XpmIncludeVersion; }
+int XpmAttributesSize (void) { return (int) sizeof (XpmAttributes); }
 } /* extern "C" */
 
 /* ---------- XpmImage: the parsed form, colour table plus indices ---------- */
