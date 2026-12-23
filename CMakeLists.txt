@@ -119,6 +119,10 @@ if (MQ_BUILD_XVIEW)
   if (CMAKE_C_COMPILER_ID MATCHES "Clang")
     list (APPEND MQ_XVIEW_CFLAGS -Wno-error=incompatible-function-pointer-types)
   endif ()
+  # XView declares C library functions itself ("char *strcat ();"), which
+  # fortified headers built on clang's overloadable functions (Chimera's)
+  # refuse: no fortify for XView's sources
+  list (APPEND MQ_XVIEW_CFLAGS -U_FORTIFY_SOURCE)
   target_compile_options (motif-on-qt-xview PRIVATE ${MQ_XVIEW_CFLAGS} -include ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_port.h)
   target_include_directories (motif-on-qt-xview PRIVATE ${MQ_XVIEW_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/xview ${TIRPC_INCLUDE_DIRS})
