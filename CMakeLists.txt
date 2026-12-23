@@ -307,5 +307,46 @@ if (MQ_BUILD_XVIEW)
   install (DIRECTORY src/xview/fonts/bdf/misc/ DESTINATION ${MQ_INSTALL_DATADIR}/fonts FILES_MATCHING PATTERN "*.bdf")
   install (FILES src/xview/LEGAL_NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/motif-on-qt RENAME LEGAL_NOTICE.xview)
 endif ()
+# XView's own clients (src/xview/clients), built as their Imakefiles do and
+# installed as programs; off by default (the library is a build dependency,
+# these run): distributions package them on their own
+option (MQ_BUILD_XVIEW_CLIENTS "Build and install XView's clients (clock, textedit, cmdtool, props)" OFF)
+if (MQ_BUILD_XVIEW AND MQ_BUILD_XVIEW_CLIENTS)
+  function (xview_client name defines)
+    add_executable (xv-${name} ${ARGN})
+    set_target_properties (xv-${name} PROPERTIES OUTPUT_NAME ${name} LINKER_LANGUAGE C
+      RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/xview-clients
+      LINK_DEPENDS "${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a;${CMAKE_BINARY_DIR}/lib/libmotif-on-qt-xview.a")
+    target_include_directories (xv-${name} PRIVATE ${MQ_XVIEW_INCLUDE} ${TIRPC_INCLUDE_DIRS} ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_options (xv-${name} PRIVATE -w -std=gnu89 -fcommon)
+    target_compile_definitions (xv-${name} PRIVATE ${defines})
+    add_dependencies (xv-${name} motif-on-qt motif-on-qt-xview)
+    target_link_options (xv-${name} PRIVATE -L${CMAKE_BINARY_DIR}/lib)
+    target_link_libraries (xv-${name} PRIVATE xview olgx X11 m)
+    install (TARGETS xv-${name} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  endfunction ()
+  set (c ${CMAKE_CURRENT_SOURCE_DIR}/src/xview/clients)
+  xview_client (clock "STANDALONE;NO_LIB_DESKSET" ${c}/clock/clock.c)
+  xview_client (textedit "STANDALONE" ${c}/textedit/textedit.c)
+  target_include_directories (xv-textedit PRIVATE ${c}/textedit)
+  xview_client (cmdtool "STANDALONE" ${c}/cmdtool/cmdtool.c)
+  xview_client (props "STANDALONE" ${c}/props/props.c ${c}/props/color_props.c
+    ${c}/props/color.c ${c}/props/l10n_props.c ${c}/props/l10n_read.c)
+  target_include_directories (xv-props PRIVATE ${c}/props)
+  # shelltool is cmdtool under another name, as the Imakefile links it
+  install (CODE "file (CREATE_LINK cmdtool \"\$ENV{DESTDIR}${CMAKE_INSTALL_FULL_BINDIR}/shelltool\" SYMBOLIC)")
+  foreach (m clock/clock textedit/textedit cmdtool/cmdtool cmdtool/shelltool props/props)
+    get_filename_component (b ${m} NAME)
+    install (FILES ${c}/${m}.man DESTINATION ${CMAKE_INSTALL_MANDIR}/man1 RENAME ${b}.1)
+  endforeach ()
+endif ()
+if (MQ_BUILD_XVIEW)
+  # XView's help texts (the Help key) and the text and terminal windows'
+  # menu and key files, where its Linux build looks for them
+  set (s src/xview/misc/support)
+  install (FILES ${s}/xview.info ${s}/textsw.info ${s}/ttysw.info ${s}/clock.info
+    ${s}/props.info ${s}/textedit.info DESTINATION ${CMAKE_INSTALL_DATADIR}/openwin/help)
+  install (FILES ${s}/text_extras_menu ${s}/ttyswrc DESTINATION ${CMAKE_INSTALL_FULL_SYSCONFDIR}/X11/xview)
+endif ()
 install (PROGRAMS ${MQ_STAGE}/motif-on-qt-env DESTINATION ${CMAKE_INSTALL_BINDIR})
 install (FILES README.md LICENSE.LGPL DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/motif-on-qt)

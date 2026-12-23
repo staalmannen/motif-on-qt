@@ -19,8 +19,20 @@ A build-time package. Installed layout (`libdir` is `/usr/lib` on Arch,
                                          GNU ld scripts: the archive + Qt
 <libdir>/motif-on-qt/pkgconfig/          x11.pc, xt.pc, motif.pc, xaw7.pc, xmu.pc, xpm.pc ... for builds
 <libdir>/pkgconfig/motif-on-qt.pc        found without extra settings
+<libdir>/motif-on-qt/libmotif-on-qt-xview.a, libxview.so, libolgx.so
+                                         XView (needs libtirpc; -DMQ_BUILD_XVIEW=OFF drops it)
+/usr/include/motif-on-qt/{xview,olgx,pixrect,images,bitmaps}/
+/usr/share/motif-on-qt/fonts/            the OPEN LOOK glyph and cursor fonts (BDF)
+/usr/share/openwin/help/*.info           XView's help texts (run time)
+/etc/X11/xview/{text_extras_menu,ttyswrc} XView's text and terminal window files (run time)
 /usr/share/doc/motif-on-qt/
 ```
+
+With `-DMQ_BUILD_XVIEW_CLIENTS=ON` XView's own programs are built and
+installed too: `/usr/bin/{clock,textedit,cmdtool,shelltool,props}` and
+their man pages. They are programs, not build files: package them on their
+own (qtify's `xview-clients-qtify`), together with the help texts and the
+`/etc/X11/xview` files, which only programs read.
 
 Everything sits in its own directories, so the package can be installed
 next to the real libX11/libXt/libXm without conflicts, and a build only sees
@@ -29,7 +41,8 @@ it when asked to (`motif-on-qt-env`).
 Rules for the library package:
 
 - Depends on `qt6-base` (the link scripts name `-lQt6Widgets -lQt6Gui
-  -lQt6Core`).
+  -lQt6Core`) and libtirpc (XView's headers include Sun RPC's; `-lxview`
+  links `-ltirpc`).
 - Keep the static library: on Arch `options=(staticlibs !lto)` - makepkg
   removes `.a` files by default, and LTO would leave objects only an LTO
   build can link.
