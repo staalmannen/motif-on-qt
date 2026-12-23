@@ -196,6 +196,7 @@ struct DrawableRec {
   QHash<Atom, QByteArray> props;
   XWMHints wm_hints {};          /* as set with XSetWMHints (flags 0: none) */
   XSizeHints normal_hints {};    /* as set with XSetWMNormalHints */
+  QHash<Atom, XSizeHints> size_hints;   /* XSetWMSizeHints for other properties (WM_ZOOM_HINTS) */
   long event_mask = 0;           /* XSelectInput (windows a program created) */
   bool delete_protocol = false;  /* WM_DELETE_WINDOW in XSetWMProtocols */
 };
@@ -1283,7 +1284,11 @@ Status XFetchName (Display * a0_, Window w, char **name)
   return qw != nullptr;
 }
 
-int XSetIconName (Display * a0_, Window a1_, _Xconst char * a2_) { MQ_FWD (XSetIconName, a0_, a0_, a1_, a2_); return 1; }
+int XSetIconName (Display * a0_, Window w, _Xconst char *name)
+{ MQ_FWD (XSetIconName, a0_, a0_, w, name);
+  if (name) XChangeProperty (a0_, w, XA_WM_ICON_NAME, XA_STRING, 8, PropModeReplace, (const unsigned char *) name, (int) strlen (name));
+  return 1;
+}
 Status XSetWMProtocols (Display * a0_, Window w, Atom *protocols, int n)
 { MQ_FWD (XSetWMProtocols, a0_, a0_, w, protocols, n);
   auto it = drawables ().find (w);
@@ -1293,7 +1298,12 @@ Status XSetWMProtocols (Display * a0_, Window w, Atom *protocols, int n)
   for (int i = 0; i < n; i++) if (protocols[i] == del) it->delete_protocol = true;
   return 1;
 }
-int XSetTransientForHint (Display * a0_, Window a1_, Window a2_) { MQ_FWD (XSetTransientForHint, a0_, a0_, a1_, a2_); return 1; }
+int XSetTransientForHint (Display * a0_, Window w, Window owner)
+{ MQ_FWD (XSetTransientForHint, a0_, a0_, w, owner);
+  long v = (long) owner;
+  XChangeProperty (a0_, w, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace, (const unsigned char *) &v, 1);
+  return 1;
+}
 void XSetWMNormalHints (Display * a0_, Window a1_, XSizeHints * a2_)
 { MQ_FWD (XSetWMNormalHints, a0_, a0_, a1_, a2_);
   if (a2_ && drawables ().contains (a1_)) drawables ()[a1_].normal_hints = *a2_;
@@ -1313,7 +1323,7 @@ Status XGetWMNormalHints (Display * a0_, Window w, XSizeHints *hints, long *supp
   if (supplied) *supplied = PAllHints;
   return 1;
 }
-int XSetNormalHints (Display * a0_, Window a1_, XSizeHints * a2_) { MQ_FWD (XSetNormalHints, a0_, a0_, a1_, a2_); return 1; }
+int XSetNormalHints (Display * a0_, Window a1_, XSizeHints * a2_) { MQ_FWD (XSetNormalHints, a0_, a0_, a1_, a2_); XSetWMNormalHints (a0_, a1_, a2_); return 1; }
 int XSetWMHints (Display * a0_, Window a1_, XWMHints * a2_)
 { MQ_FWD (XSetWMHints, a0_, a0_, a1_, a2_);
   if (a2_ && drawables ().contains (a1_)) drawables ()[a1_].wm_hints = *a2_;
@@ -1332,7 +1342,28 @@ XWMHints *XGetWMHints (Display * a0_, Window w)
   return h;
 }
 
-int XSetCommand (Display * a0_, Window a1_, char **a2_, int a3_) { MQ_FWD (XSetCommand, a0_, a0_, a1_, a2_, a3_); return 1; }
+/* WM_COMMAND: the arguments, each ending in a NUL */
+int XSetCommand (Display * a0_, Window w, char **argv, int argc)
+{ MQ_FWD (XSetCommand, a0_, a0_, w, argv, argc);
+  QByteArray v;
+  for (int i = 0; i < argc; i++) { v += argv[i] ? argv[i] : ""; v += '\0'; }
+  XChangeProperty (a0_, w, XA_WM_COMMAND, XA_STRING, 8, PropModeReplace, (const unsigned char *) v.constData (), (int) v.size ());
+  return 1;
+}
+
+Status XGetCommand (Display *d, Window w, char ***argv, int *argc)
+{ MQ_FWD (XGetCommand, d, d, w, argv, argc);
+  XTextProperty tp;
+  if (!XGetTextProperty (d, w, &tp, XA_WM_COMMAND)) return 0;
+  QList<QByteArray> args = QByteArray ((const char *) tp.value, (int) tp.nitems).split ('\0');
+  if (!args.isEmpty () && args.last ().isEmpty ()) args.removeLast ();
+  XFree (tp.value);
+  char **v = (char **) calloc (args.size () + 1, sizeof (char *));
+  for (int i = 0; i < args.size (); i++) v[i] = strdup (args[i].constData ());
+  *argv = v;
+  *argc = (int) args.size ();
+  return 1;
+}
 
 Atom *XListProperties (Display * a0_, Window w, int *n)
 { MQ_FWD (XListProperties, a0_, a0_, w, n);
@@ -1411,6 +1442,128 @@ void XSetWMProperties (Display *d, Window w, XTextProperty *window_name, XTextPr
 void XSetWMClientMachine (Display *d, Window w, XTextProperty *tp)
 { MQ_FWD (XSetWMClientMachine, d, d, w, tp);
   if (tp && tp->value) XChangeProperty (d, w, XA_WM_CLIENT_MACHINE, tp->encoding, tp->format, PropModeReplace, tp->value, (int) tp->nitems);
+}
+
+/* ---------- the window manager's properties, read back ---------- */
+Status XGetTextProperty (Display *d, Window w, XTextProperty *tp, Atom property)
+{ MQ_FWD (XGetTextProperty, d, d, w, tp, property);
+  Atom type;
+  int format;
+  unsigned long n, after;
+  unsigned char *data = nullptr;
+  if (XGetWindowProperty (d, w, property, 0, 1L << 24, False, AnyPropertyType, &type, &format, &n, &after, &data) != Success
+      || type == None) {
+    tp->value = nullptr; tp->encoding = None; tp->format = 0; tp->nitems = 0;
+    return 0;
+  }
+  tp->value = data; tp->encoding = type; tp->format = format; tp->nitems = n;
+  return 1;
+}
+
+/* the title: as set as a property, else the window's (XStoreName) */
+static Status name_property (Display *d, Window w, XTextProperty *tp, Atom property)
+{
+  if (XGetTextProperty (d, w, tp, property)) return 1;
+  char *name = nullptr;
+  if (property != XA_WM_NAME || !XFetchName (d, w, &name) || !name) return 0;
+  tp->value = (unsigned char *) name; tp->encoding = XA_STRING; tp->format = 8; tp->nitems = strlen (name);
+  return 1;
+}
+Status XGetWMName (Display *d, Window w, XTextProperty *tp) { MQ_FWD (XGetWMName, d, d, w, tp); return name_property (d, w, tp, XA_WM_NAME); }
+Status XGetWMIconName (Display *d, Window w, XTextProperty *tp) { MQ_FWD (XGetWMIconName, d, d, w, tp); return name_property (d, w, tp, XA_WM_ICON_NAME); }
+Status XGetIconName (Display *d, Window w, char **name)
+{ MQ_FWD (XGetIconName, d, d, w, name);
+  XTextProperty tp;
+  *name = nullptr;
+  if (!XGetTextProperty (d, w, &tp, XA_WM_ICON_NAME)) return 0;
+  *name = (char *) malloc (tp.nitems + 1);
+  memcpy (*name, tp.value, tp.nitems);
+  (*name)[tp.nitems] = 0;
+  XFree (tp.value);
+  return 1;
+}
+
+Status XGetTransientForHint (Display *d, Window w, Window *owner)
+{ MQ_FWD (XGetTransientForHint, d, d, w, owner);
+  XTextProperty tp;
+  if (!XGetTextProperty (d, w, &tp, XA_WM_TRANSIENT_FOR)) return 0;
+  *owner = tp.nitems ? (Window) ((long *) tp.value)[0] : None;
+  XFree (tp.value);
+  return 1;
+}
+
+/* size hints in any property: WM_NORMAL_HINTS is the window's own */
+void XSetWMSizeHints (Display *d, Window w, XSizeHints *hints, Atom property)
+{ MQ_FWD (XSetWMSizeHints, d, d, w, hints, property);
+  if (!hints) return;
+  if (property == XA_WM_NORMAL_HINTS) { XSetWMNormalHints (d, w, hints); return; }
+  if (drawables ().contains (w)) drawables ()[w].size_hints.insert (property, *hints);
+}
+Status XGetWMSizeHints (Display *d, Window w, XSizeHints *hints, long *supplied, Atom property)
+{ MQ_FWD (XGetWMSizeHints, d, d, w, hints, supplied, property);
+  if (property == XA_WM_NORMAL_HINTS) return XGetWMNormalHints (d, w, hints, supplied);
+  auto it = drawables ().find (w);
+  if (it == drawables ().end () || !it->size_hints.contains (property)) return 0;
+  *hints = it->size_hints.value (property);
+  if (supplied) *supplied = hints->flags;
+  return 1;
+}
+int XSetSizeHints (Display *d, Window w, XSizeHints *hints, Atom property) { MQ_FWD (XSetSizeHints, d, d, w, hints, property); XSetWMSizeHints (d, w, hints, property); return 1; }
+Status XGetSizeHints (Display *d, Window w, XSizeHints *hints, Atom property)
+{ MQ_FWD (XGetSizeHints, d, d, w, hints, property);
+  long supplied;
+  return XGetWMSizeHints (d, w, hints, &supplied, property);
+}
+Status XGetNormalHints (Display *d, Window w, XSizeHints *hints)
+{ MQ_FWD (XGetNormalHints, d, d, w, hints);
+  long supplied;
+  return XGetWMNormalHints (d, w, hints, &supplied);
+}
+int XSetZoomHints (Display *d, Window w, XSizeHints *hints) { MQ_FWD (XSetZoomHints, d, d, w, hints); XSetWMSizeHints (d, w, hints, XA_WM_ZOOM_HINTS); return 1; }
+Status XGetZoomHints (Display *d, Window w, XSizeHints *hints) { MQ_FWD (XGetZoomHints, d, d, w, hints); return XGetSizeHints (d, w, hints, XA_WM_ZOOM_HINTS); }
+
+/* X10-era all-in-one setup */
+int XSetStandardProperties (Display *d, Window w, _Xconst char *name, _Xconst char *icon_name, Pixmap icon,
+                            char **argv, int argc, XSizeHints *hints)
+{ MQ_FWD (XSetStandardProperties, d, d, w, name, icon_name, icon, argv, argc, hints);
+  if (name) XStoreName (d, w, name);
+  if (icon_name) XSetIconName (d, w, icon_name);
+  if (icon != None) {
+    XWMHints wm = {};
+    if (XWMHints *old = XGetWMHints (d, w)) { wm = *old; XFree (old); }
+    wm.flags |= IconPixmapHint;
+    wm.icon_pixmap = icon;
+    XSetWMHints (d, w, &wm);
+  }
+  if (argv) XSetCommand (d, w, argv, argc);
+  if (hints) XSetNormalHints (d, w, hints);
+  return 1;
+}
+
+/* the icon sizes a window manager takes (set on the root window; none
+ * unless a program sets them) */
+static QHash<Window, QList<XIconSize>> &icon_sizes ()
+{
+  static QHash<Window, QList<XIconSize>> h;
+  return h;
+}
+int XSetIconSizes (Display *d, Window w, XIconSize *sizes, int n)
+{ MQ_FWD (XSetIconSizes, d, d, w, sizes, n);
+  QList<XIconSize> l;
+  for (int i = 0; i < n; i++) l << sizes[i];
+  icon_sizes ().insert (w, l);
+  return 1;
+}
+Status XGetIconSizes (Display *d, Window w, XIconSize **sizes, int *n)
+{ MQ_FWD (XGetIconSizes, d, d, w, sizes, n);
+  QList<XIconSize> l = icon_sizes ().value (w);
+  *sizes = nullptr;
+  *n = 0;
+  if (l.isEmpty ()) return 0;
+  *sizes = (XIconSize *) malloc (l.size () * sizeof (XIconSize));
+  memcpy (*sizes, l.constData (), l.size () * sizeof (XIconSize));
+  *n = (int) l.size ();
+  return 1;
 }
 
 /* colormaps: one TrueColor map for everything */

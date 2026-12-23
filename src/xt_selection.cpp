@@ -285,6 +285,9 @@ void XSetWMName (Display *d, Window w, XTextProperty *tp)
   XStoreName (d, w, QByteArray ((const char *) tp->value, tp->nitems).constData ());
 }
 
-void XSetWMIconName (Display * a0_, Window a1_, XTextProperty * a2_) { MQ_FWD (XSetWMIconName, a0_, a0_, a1_, a2_);}
+void XSetWMIconName (Display * a0_, Window a1_, XTextProperty * a2_)
+{ MQ_FWD (XSetWMIconName, a0_, a0_, a1_, a2_);
+  if (a2_) XSetTextProperty (a0_, a1_, a2_, XA_WM_ICON_NAME);
+}
 
 } /* extern "C" */
