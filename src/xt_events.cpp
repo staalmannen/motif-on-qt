@@ -19,9 +19,23 @@ XEvent *mq_current_event () { return s_current ? s_current : (s_last_event.type 
 MqEventScope::MqEventScope (XEvent *e) : prev (s_current) { s_current = e; if (e) s_last_event = *e; }
 MqEventScope::~MqEventScope () { s_current = prev; }
 
-/* Events recorded while a program runs its own XtAppNextEvent() loop */
+/* Events recorded while a program runs its own XtAppNextEvent() loop, and
+ * the events of windows a program created with XCreateWindow (always: such
+ * programs read them with XNextEvent and its relatives) */
 static bool s_recording = false;
 static QList<XEvent> s_queue;
+static unsigned long s_serial = 0;
+
+QList<XEvent> &mq_event_queue () { return s_queue; }
+
+void mq_queue_xevent (const XEvent &e)
+{
+  /* a program that never reads them (a Motif program with a window of its
+   * own) must not pile them up for ever */
+  if (s_queue.size () > 20000) s_queue.removeFirst ();
+  s_queue.append (e);
+  s_queue.last ().xany.serial = ++s_serial;
+}
 
 /* ======================================================================
  * Key symbols
@@ -76,9 +90,13 @@ static unsigned int qt_state (Qt::KeyboardModifiers m, Qt::MouseButtons b)
  * ====================================================================== */
 bool mq_qt_to_xevent (Widget w, QEvent *e, XEvent *xe)
 {
+  return mq_qt_to_xevent_win (mq_window_for (w), mq_qw (w), e, xe);
+}
+
+/* the same for any window: a widget's, or one a program created */
+bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe)
+{
   memset (xe, 0, sizeof (*xe));
-  QWidget *qw = mq_qw (w);
-  Window win = mq_window_for (w);
   xe->xany.display = mq_display;
   xe->xany.window = win;
   xe->xany.send_event = False;
@@ -171,7 +189,7 @@ bool mq_qt_to_xevent (Widget w, QEvent *e, XEvent *xe)
   }
 }
 
-static EventMask mask_for (XEvent *xe)
+EventMask mq_event_mask_for (const XEvent *xe)
 {
   switch (xe->type) {
   case ButtonPress: return ButtonPressMask;
@@ -199,7 +217,7 @@ static EventMask mask_for (XEvent *xe)
 void mq_dispatch_handlers (Widget w, XEvent *xe, bool *consumed)
 {
   if (!w || R (w)->handlers.isEmpty ()) return;
-  EventMask m = mask_for (xe);
+  EventMask m = mq_event_mask_for (xe);
   QList<EventHandlerRec> list = R (w)->handlers;
   for (const EventHandlerRec &h : list) {
     if (!(h.mask & m) && !(h.nonmaskable && m == NoEventMask)) continue;
@@ -482,7 +500,7 @@ static EventMask translations_mask (XtTranslations t)
     memset (&fake, 0, sizeof fake);
     fake.type = r.type;
     if (r.type == MotionNotify) m |= r.any_detail && r.detail == 0 ? PointerMotionMask : ButtonMotionMask;
-    else m |= mask_for (&fake);
+    else m |= mq_event_mask_for (&fake);
   }
   return m;
 }

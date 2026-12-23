@@ -12,7 +12,9 @@
  *   dump                           print the widget tree
  *   quit                           exit(0)
  * <widget> is a Motif widget name (the first match, searching all windows),
- * optionally a path such as toolBar.quit.
+ * optionally a path such as toolBar.quit, or the text a button or label
+ * shows; click also finds XForms objects by their labels (x y are then
+ * within the object).
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
@@ -38,6 +40,19 @@ static QWidget *find_by_text (const QList<QWidget *> &scope, const QString &text
     }
   }
   return nullptr;
+}
+
+/* an object a toolkit draws itself (XForms), by its label: the window it
+ * is in, and where (xforms_script.c) */
+extern "C" int mq_xforms_find (const char *label, unsigned long *window, int *x, int *y, int *w, int *h);
+QWidget *mq_window_qwidget (Window win);
+static QWidget *find_drawn (const QString &text, QRect *where)
+{
+  unsigned long win = 0;
+  int x, y, w, h;
+  if (!mq_xforms_find (text.toLocal8Bit ().constData (), &win, &x, &y, &w, &h)) return nullptr;
+  *where = QRect (x, y, w, h);
+  return mq_window_qwidget (win);
 }
 
 static QWidget *find_widget (const QString &spec)
@@ -149,11 +164,19 @@ static void run_step (QStringList &steps)
       if (!handled) send_keys (t, seq);
     } else if (cmd == "click") {
       QWidget *t = find_widget (a.value (0));
+      QRect drawn;
+      if (!t) t = find_drawn (a.value (0), &drawn);
       if (!t) { fprintf (stderr, "script: no widget for: %s\n", qPrintable (step)); continue; }
       int b = a.size () > 1 ? a[1].toInt () : 1;
       Qt::MouseButton button = b == 3 ? Qt::RightButton : b == 2 ? Qt::MiddleButton : Qt::LeftButton;
-      QPointF pos = a.size () > 3 ? QPointF (a[2].toInt (), a[3].toInt ()) : QPointF (t->width () / 2.0, t->height () / 2.0);
+      QRect area = drawn.isNull () ? t->rect () : drawn;
+      QPointF pos = a.size () > 3 ? QPointF (area.x () + a[2].toInt (), area.y () + a[3].toInt ()) : QPointF (area.center ());
       QPointF global = t->mapToGlobal (pos);
+      /* the pointer gets there first, as a real click's does (toolkits
+       * that track the object under the pointer, XForms, need it) */
+      QCursor::setPos (global.toPoint ());
+      QMouseEvent move (QEvent::MouseMove, pos, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent (t, &move);
       QMouseEvent press (QEvent::MouseButtonPress, pos, global, button, button, Qt::NoModifier);
       QMouseEvent release (QEvent::MouseButtonRelease, pos, global, button, Qt::NoButton, Qt::NoModifier);
       QApplication::sendEvent (t, &press);

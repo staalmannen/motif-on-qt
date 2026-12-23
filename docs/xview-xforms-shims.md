@@ -25,7 +25,7 @@ Xlib layer become high-priority Xlib work; the same discipline used for Athena a
 
 | Toolkit | Location            | Status |
 |---------|---------------------|--------|
-| XForms  | `src/xforms/`       | README + minimal `config.h`; drop official 1.2.4 lib sources here |
+| XForms  | `src/xforms/`       | genuine XForms 1.2.4 library, unmodified, on our Xlib |
 | XView   | `src/xview/`        | README with recommended source trees and layout |
 
 See the READMEs in those directories for exact vendor steps. The shims are built
@@ -79,73 +79,30 @@ XView is **not** Xt-based. It provides an object-oriented C API with opaque hand
 packages, and attribute lists (`xv_create`, `xv_set`, `xv_get`, …). The Notifier replaces
 the Xt main loop. Graphics primitives live in libolgx.
 
-**Implementation started (thin shim, not a source import).** Because the toolkit is
-large and not Xt-based, the primary path is Motif-style: public C calls over Qt.
-`include/xview/xview.h`, `src/xview/xv_api.cpp` and `src/xview/olgx.cpp` cover FRAME,
-PANEL (button, message, text, slider), CANVAS, MENU/MENUITEM, SCROLLBAR, `xv_notice`,
-and the common olgx drawing calls (box, button, choice, text, scrollbar, menu mark)
-on QPainter. It is part of `libmotif-on-qt.a`; `-lxview -lolgx` resolve to the
-same archive (link scripts, as for `-lXaw7`), and `examples/xview_hello.c` runs
-headless under ctest like the Motif programs. This is a
-source-level subset (our attribute numbers), not the Sun ABI. A real XView tree can
-still be kept aside as a behaviour oracle; it is not linked into the library.
+**Now the genuine library (Athena-style import).** The thin shim
+(`src/xforms/fl_api.cpp`, a 44-call subset with its own `FL_OBJECT`) was
+replaced by the real XForms 1.2.4 library, built unmodified from
+`src/xforms/` into `libmotif-on-qt.a`. Programs get the full API and
+ABI (`FL_OBJECT` fields, object classes, goodies, file selector, xyplot),
+and XForms keeps its own look. What it needed from our Xlib:
 
-### Core packages and suggested Qt mappings
+- windows a program creates itself (`XCreateWindow`): `MqXWindow` widgets
+  that turn Qt input into X events by the window's event mask, propagate
+  pointer and key events to parents as X does, and send Expose,
+  ConfigureNotify, Map/Unmap, Enter/Leave (EnterNotify always before the
+  first motion or press) and WM_DELETE_WINDOW messages
+- a real event queue: `XNextEvent`, `XPending`, `XCheck*Event`,
+  `XPeekIfEvent`, `XPutBackEvent`, `XSendEvent` ...
+- a connection file descriptor (`ConnectionNumber`) for XForms' `select()`
+  loop: a pipe that becomes readable when an X event is queued, or when
+  Qt has work (a watcher thread polls Qt's GLib main-context fds while the
+  program waits) (`src/xconn.cpp`)
+- small calls: `XSetWMProperties`, keyboard control, `XQueryKeymap` ...
+- text drawn again over itself does not darken (antialiased glyphs over
+  their own pixels): XForms redraws labels without clearing them
 
-| XView package              | Role                                      | Suggested Qt / Motif-on-Qt mapping |
-|----------------------------|-------------------------------------------|------------------------------------|
-| SERVER / SCREEN            | Connection, display metrics               | Existing Xlib Display/Screen       |
-| FRAME (BASE, CMD, …)       | Top-level / command windows, footers, pin | QMainWindow / QDialog + status bar |
-| WINDOW                     | Generic window                            | QWidget / MqCanvas                 |
-| PANEL                      | Control panel container                   | QWidget + QLayout (H/V/grid)       |
-| PANEL_BUTTON               | Action button                             | QPushButton                        |
-| PANEL_TOGGLE / CHOICE / CHECK_BOX | Choice / radio / check             | QCheckBox / QRadioButton / QButtonGroup |
-| PANEL_TEXT / NUMERIC_TEXT / MULTILINE_TEXT | Text entry                    | QLineEdit / QSpinBox / QPlainTextEdit |
-| PANEL_SLIDER / GAUGE       | Numeric slider / indicator                | QSlider / QProgressBar             |
-| PANEL_LIST                 | Scrolling list                            | QListWidget                        |
-| PANEL_MESSAGE              | Static label                              | QLabel                             |
-| SCROLLBAR                  | Scrollbar                                 | QScrollBar                         |
-| CANVAS (+ paint window)    | Drawing surface                           | MqCanvas (Xlib drawing)            |
-| MENU / MENU_ITEM           | Menus                                     | QMenu / QAction                    |
-| NOTICE                     | Modal message                             | QMessageBox                        |
-| ICON                       | Icon                                      | QIcon / window icon                |
-| FONT / CMS / CURSOR        | Font, colour map, cursor                  | Existing Xlib / QFont / QCursor    |
-| TEXTSW / TTYSW             | Text / terminal widgets                   | QPlainTextEdit / QTermWidget-style or canvas + Xlib |
-| FILE_CHOOSER               | File dialog                               | QFileDialog (or Motif FileSelectionBox shim) |
-| SELECTION / DRAGDROP       | Selections, DnD                           | QClipboard + Qt DnD                |
-| NOTIFIER                   | Event / timer / input dispatch            | Qt event loop + QTimer / QSocketNotifier |
-
-### Implementation notes for a thin XView shim
-
-1. **Public headers** matching the XView 3.2 API (packages, attributes, `xv_*` functions).
-2. **Object registry** analogous to `MqClass` / `MqRec`: each package has create / set / get /
-   destroy hooks; the opaque `Xv_opaque` handle points at our private data + any required
-   public record.
-3. **Attribute tables** (name, type, size, default) extracted or hand-maintained from the
-   original headers / documentation; `xv_set`/`xv_get` write the correct number of bytes.
-4. **Notifier** bridged to the existing Qt event loop (timeouts, file descriptors, X events
-   already translated for Xt). `xv_main_loop` becomes a thin wrapper around the Qt loop.
-5. **libolgx** either reimplemented over QPainter (OPEN LOOK look) or given a “classic vs
-   themed” switch like Athena.
-6. **Geometry / layout** for PANEL and FRAME follow OPEN LOOK rules (or approximate with
-   Qt layouts + residual Xlib positioning for canvas children).
-
-Athena-style import of the real sources remains the fastest way to discover missing Xlib
-surface and to run existing clients while the thin shims are built package-by-package.
-
-## XForms (Forms Library)
-
-XForms is a pure-Xlib toolkit with a simple C API: forms contain objects of many classes.
-It has its own event loop (`fl_do_forms` / callbacks) and an extensible object-class
-architecture. Sources (1.2.4) are LGPL and still packaged.
-
-**Implementation started (thin shim, not a source import).** `include/forms.h` and
-`src/xforms/fl_api.cpp` cover a form plus box, frame, labelframe, button, lightbutton,
-text, input, slider, browser and choice, with `fl_do_forms` on the Qt event loop.
-It is part of `libmotif-on-qt.a` (`-lforms` resolves to the archive), and
-`examples/xforms_hello.c` runs headless under ctest. This is a source-level subset,
-not the XForms 1.2 ABI. The old `config.h` is still there if a real tree is vendored
-later as an oracle.
+The scripted tests find XForms objects by label (`click Quit`,
+`src/xforms_script.c`).
 
 ### Core object classes and suggested Qt mappings
 

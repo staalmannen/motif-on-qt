@@ -1,40 +1,29 @@
-# XForms-on-Qt (thin shim)
+# XForms 1.2.4 (genuine library)
 
-The primary path is the same as XView: a public C API over Qt widgets, not a
-build of the XForms 1.2 sources. This is a **source-level subset**, not the
-1.2 ABI. The header is [include/forms.h](../../include/forms.h).
+These are the sources of the XForms 1.2.4 library (`lib/` of
+xforms-1.2.4.tar.gz, LGPL 2.1, see COPYING.LIB and Copyright), unmodified.
+They draw with Xlib, which here is ours (src/xlib.cpp), so an XForms
+program runs on Qt like an Athena one: XForms keeps its own look and
+behaviour, and only the Xlib under it changed. They are built into
+libmotif-on-qt.a; `-lforms` resolves to it.
 
-## Objects
+As with libXaw, gaps are fixed in our Xlib, never here.
 
-| Call | Qt |
-| --- | --- |
-| `fl_bgn_form` | `QWidget` |
-| `fl_add_box` / `fl_add_frame` | `QFrame` |
-| `fl_add_labelframe` | `QGroupBox` |
-| `fl_add_button` / `fl_add_lightbutton` | `QPushButton` |
-| `fl_add_text` | `QLabel` |
-| `fl_add_input` | `QLineEdit` or `QPlainTextEdit` |
-| `fl_add_slider` | `QSlider` |
-| `fl_add_browser` | `QListWidget` |
-| `fl_add_choice` | `QComboBox` |
-| `fl_do_forms` | `QApplication::exec` |
-| `fl_add_timeout` | `QTimer::singleShot` |
+What we add:
 
-Geometry is absolute, origin top-left, as in XForms. An object with a
-callback does not return from `fl_do_forms`; an object without one does.
-`FL_OBJECT.spec` is private.
+- `config.h` - from XForms' configure (Linux, glibc and musl)
+- `../../include/forms.h` - the public header, assembled as XForms' build
+  does it: `include/AAA.h.in` (version filled in) followed by the headers
+  that `include/Makefile.am` lists, each from its "crop here" mark
+- `../xforms_script.c` - finds objects by label for MOTIFQT_SCRIPT
+  (`click Quit`), since XForms objects are not Qt widgets
 
-## Build
+Left out, as in XForms' own build: `vms_readdir.c`. fdesign is in
+../fdesign. Not included: the flimage and gl libraries and fd2ps.
 
-```bash
-cmake -B build && cmake --build build --target xforms-hello
-./build/xforms-hello
-```
+## Updating
 
-`MQ_BUILD_XFORMS=OFF` skips the library.
-
-## Original sources
-
-`config.h` remains so the official 1.2.4 tree can still be dropped here as a
-behaviour oracle. It is not linked into `xforms-on-qt`. See the history of
-this file for the vendor commands.
+Copy `lib/*.c lib/*.h lib/private lib/fd lib/include lib/bitmaps` of the
+new release over these, configure the release once (`./configure
+--disable-gl --disable-shared`) for `lib/config.h` and
+`lib/include/forms.h`, and copy those two here and to include/.

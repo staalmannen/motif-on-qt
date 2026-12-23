@@ -6,10 +6,11 @@ and the part of Xlib these programs use, are implemented on Qt. The Athena
 widgets, Xmu and the Xpm API come along, so programs that mix Motif with
 Athena widgets (DDD) or use Athena alone build too. In the future, the Athena
 widgets might be more deeply integrated in the thin shim over Qt infrastructure,
-similar to how Motif is implemented. XView and XForms have begun as thin
-shims over Qt too (source-level subsets of their APIs, see
-[docs/xview-xforms-shims.md](docs/xview-xforms-shims.md)), built into the
-same library: `-lxview -lolgx` and `-lforms` link it. Programs run on any Qt
+similar to how Motif is implemented. The genuine XForms 1.2.4 library
+runs on it the same way (`-lforms`), and XView has begun as a thin shim
+over Qt (a source-level subset of its API, see
+[docs/xview-xforms-shims.md](docs/xview-xforms-shims.md)), all in the same
+library: `-lxview -lolgx` and `-lforms` link it. Programs run on any Qt
 platform: Wayland, X11, Windows or macOS, or headless with `offscreen`.
 
 | Motif 2.3.8 on X11 | the same source on Qt 6 |
@@ -110,6 +111,25 @@ right the default; the menu of "Options" is open, "Green" is set):
 
 A program's own subclass that draws itself keeps its drawing. Tooltips
 (`XtNtip`) are Qt tooltips.
+
+## XForms
+
+The genuine XForms 1.2.4 library is built in, unmodified (`src/xforms/`),
+and draws through our Xlib. Here is xcolmix (Debian's package source, built
+unmodified with `-lforms`): real XForms 1.2.3 on X11, and the same source on
+Qt.
+
+| XForms on X11 | the same source on Qt 6 |
+| --- | --- |
+| ![](docs/screenshots/xcolmix-xforms.png) | ![](docs/screenshots/xcolmix-qt.png) |
+
+XForms' form designer, fdesign, comes along (installed in motif-on-qt's
+libdir, and on PATH under `motif-on-qt-env`): builds that run
+`fdesign -convert x.fd` to generate their form code, such as mancala's,
+work unchanged, with no display needed. The X core font names map to the
+fonts made to the same metrics (Nimbus or Liberation for Times, Helvetica
+and Courier) when they are installed; X's bitmap fonts still have a little
+more line spacing.
 
 ## Input methods
 

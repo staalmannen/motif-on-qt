@@ -125,7 +125,7 @@ void mq_xlib_init ()
   /* room for the whole struct _XDisplay of X11/Xlibint.h, zeroed: code
    * built against Xlibint (Xmu, programs) may read its later fields */
   auto *d = (PrivDisplay *) calloc (1, 8192);   /* sizeof (struct _XDisplay): 4720 on x86_64 */
-  d->fd = -1;
+  d->fd = mq_connection_fd ();   /* ConnectionNumber reads it (xconn.cpp) */
   d->proto_major_version = 11;
   d->proto_minor_version = 0;
   d->vendor = (char *) "Motif on Qt";
@@ -196,6 +196,9 @@ struct DrawableRec {
   QHash<Atom, QByteArray> props;
   XWMHints wm_hints {};          /* as set with XSetWMHints (flags 0: none) */
   XSizeHints normal_hints {};    /* as set with XSetWMNormalHints */
+  QHash<Atom, XSizeHints> size_hints;   /* XSetWMSizeHints for other properties (WM_ZOOM_HINTS) */
+  long event_mask = 0;           /* XSelectInput (windows a program created) */
+  bool delete_protocol = false;  /* WM_DELETE_WINDOW in XSetWMProtocols */
 };
 
 static QHash<XID, DrawableRec> &drawables ()
@@ -240,6 +243,8 @@ static QWidget *window_widget (Window win)
   return it->qw.data ();
 }
 
+QWidget *mq_window_qwidget (Window win) { return window_widget (win); }
+
 /* HiDPI: a window's backing image has the widget's device pixel ratio, so
  * what programs draw with Xlib is sharp; programs still see X pixels (the
  * logical size). Pixmaps stay 1:1: programs read and write their pixels */
@@ -277,6 +282,14 @@ static QImage device_copy (const QImage &img, int x, int y, int w, int h)
   return part;
 }
 
+/* a window's background: its widget's, or the pixel a program gave */
+static QColor window_background (const DrawableRec &r, QWidget *qw)
+{
+  if (r.widget && mq_isset (r.widget, XmNbackground)) return mq_color (mq_get (r.widget, XmNbackground));
+  if (!r.widget && r.qw) return QColor::fromRgb ((QRgb) (r.background & 0xffffff));
+  return qw ? qw->palette ().color (QPalette::Window) : QColor (0xd9, 0xd9, 0xd9);
+}
+
 QImage *mq_window_image (Window win, bool create)
 {
   auto it = drawables ().find (win);
@@ -288,9 +301,7 @@ QImage *mq_window_image (Window win, bool create)
   if (r.widget && mq_isset (r.widget, XmNwidth) && !qw->isVisible ())
     want = QSize (qMax (1, mq_geti (r.widget, XmNwidth)), qMax (1, mq_geti (r.widget, XmNheight)));
   if (r.image.isNull () && create) {
-    QColor bg = qw ? qw->palette ().color (QPalette::Window) : QColor (0xd9, 0xd9, 0xd9);
-    if (r.widget && mq_isset (r.widget, XmNbackground)) bg = mq_color (mq_get (r.widget, XmNbackground));
-    r.image = new_window_image (want, window_dpr (qw), bg);
+    r.image = new_window_image (want, window_dpr (qw), window_background (r, qw));
   }
   return r.image.isNull () ? nullptr : &r.image;
 }
@@ -301,9 +312,7 @@ void mq_window_resize (Window win, int w, int h)
   if (it == drawables ().end () || it->pixmap) return;
   QImage old = it->image;
   QWidget *qw = window_widget (win);
-  QColor bg = qw ? qw->palette ().color (QPalette::Window) : QColor (0xd9, 0xd9, 0xd9);
-  if (it->widget && mq_isset (it->widget, XmNbackground)) bg = mq_color (mq_get (it->widget, XmNbackground));
-  QImage img = new_window_image (QSize (qMax (1, w), qMax (1, h)), window_dpr (qw), bg);
+  QImage img = new_window_image (QSize (qMax (1, w), qMax (1, h)), window_dpr (qw), window_background (it.value (), qw));
   if (!old.isNull ()) { QPainter p (&img); p.drawImage (0, 0, old); }   /* NorthWest bit gravity */
   it->image = img;
 }
@@ -528,6 +537,28 @@ static QFont fixed_pitch_font ()
   return m;
 }
 
+/* the X core fonts by name: the first installed font made to the same
+ * metrics (Times, Helvetica and Courier are the PostScript fonts; Nimbus,
+ * Liberation and TeX Gyre fonts have their widths), so text takes the room
+ * programs laid out for it */
+static QString metric_family (const QString &xfamily)
+{
+  static const QHash<QString, QStringList> alike = {
+    { "times", { "Nimbus Roman", "Nimbus Roman No9 L", "Liberation Serif", "TeX Gyre Termes", "Tinos", "Times New Roman", "Times" } },
+    { "helvetica", { "Nimbus Sans", "Nimbus Sans L", "Liberation Sans", "TeX Gyre Heros", "Arimo", "Arial", "Helvetica" } },
+    { "courier", { "Nimbus Mono PS", "Nimbus Mono L", "Liberation Mono", "TeX Gyre Cursor", "Cousine", "Courier New", "Courier" } },
+  };
+  static QHash<QString, QString> found;
+  auto it = found.constFind (xfamily);
+  if (it != found.constEnd ()) return it.value ();
+  QString pick;
+  const QStringList installed = QFontDatabase::families ();
+  for (const QString &f : alike.value (xfamily))
+    if (installed.contains (f, Qt::CaseInsensitive)) { pick = f; break; }
+  found.insert (xfamily, pick);
+  return pick;
+}
+
 QFont mq_font_from_xlfd (const QString &name, bool *ok)
 {
   QString n = name.trimmed ();
@@ -549,7 +580,11 @@ QFont mq_font_from_xlfd (const QString &name, bool *ok)
   QStringList parts = n.split ('-');
   if (n.startsWith ('-') && parts.size () >= 8) {
     QString family = parts[2].toLower ();
-    if (family == "courier" || family == "fixed" || family.contains ("mono") || family == "lucidatypewriter" || family == "terminal")
+    QString alike = metric_family (family);
+    if (!alike.isEmpty ()) {
+      f.setFamilies ({ alike });
+      if (family == "courier") { f.setStyleHint (QFont::TypeWriter); f.setFixedPitch (true); }
+    } else if (family == "courier" || family == "fixed" || family.contains ("mono") || family == "lucidatypewriter" || family == "terminal")
       f = fixed_pitch_font ();
     else if (family == "times" || family.contains ("serif") || family == "new century schoolbook" || family == "charter")
       f.setFamilies ({ "Serif", "DejaVu Serif", "Times New Roman" });
@@ -705,7 +740,6 @@ unsigned long XBlackPixelOfScreen (Screen * a0_) { MQ_FWD_SCREEN (XBlackPixelOfS
 unsigned long XWhitePixelOfScreen (Screen * a0_) { MQ_FWD_SCREEN (XWhitePixelOfScreen, a0_, a0_); return 0xffffff; }
 GC XDefaultGC (Display * a0_, int a1_) { MQ_FWD (XDefaultGC, a0_, a0_, a1_); return s_default_gc; }
 GC XDefaultGCOfScreen (Screen * a0_) { MQ_FWD_SCREEN (XDefaultGCOfScreen, a0_, a0_); return s_default_gc; }
-int XConnectionNumber (Display * a0_) { MQ_FWD (XConnectionNumber, a0_, a0_); return -1; }
 char *XServerVendor (Display * a0_) { MQ_FWD (XServerVendor, a0_, a0_); return (char *) "Motif on Qt"; }
 int XVendorRelease (Display * a0_) { MQ_FWD (XVendorRelease, a0_, a0_); return 1; }
 int XProtocolVersion (Display * a0_) { MQ_FWD (XProtocolVersion, a0_, a0_); return 11; }
@@ -727,9 +761,6 @@ XPixmapFormatValues *XListPixmapFormats (Display *d, int *count)
 }
 VisualID XVisualIDFromVisual (Visual *v) { return v ? v->visualid : 0; }
 int XFlush (Display * a0_) { MQ_FWD (XFlush, a0_, a0_); return 0; }
-int XSync (Display * a0_, Bool a1_) { MQ_FWD (XSync, a0_, a0_, a1_); QCoreApplication::processEvents (); return 0; }
-int XPending (Display * a0_) { MQ_FWD (XPending, a0_, a0_); return 0; }
-int XEventsQueued (Display * a0_, int a1_) { MQ_FWD (XEventsQueued, a0_, a0_, a1_); return 0; }
 int XBell (Display * a0_, int a1_) { MQ_FWD (XBell, a0_, a0_, a1_); QApplication::beep (); return 0; }
 int XFree (void *data) { free (data); return 1; }
 int XNoOp (Display * a0_) { MQ_FWD (XNoOp, a0_, a0_); return 0; }
@@ -812,22 +843,227 @@ char *XGetAtomName (Display * a0_, Atom atom)
   return nullptr;
 }
 
+/* ---------- windows a program creates ----------
+ * XCreateWindow makes one of these: it shows its backing image, and turns
+ * what happens to it into X events in the queue (xt_events.cpp), for the
+ * events the program selected (XSelectInput), as an X server would:
+ * pointer and key events go to the innermost window that selected them,
+ * else up to its parents; Expose when it is shown, resized or cleared with
+ * exposures; ConfigureNotify, MapNotify, UnmapNotify; a close request is
+ * WM_DELETE_WINDOW where the program asked for it. Programs that read
+ * events with XNextEvent (XForms and plain Xlib programs) need these. */
+static Atom s_wm_protocols, s_wm_delete_window;
+
+class MqXWindow : public QWidget {
+public:
+  Window id;
+  bool exposed = false;
+  bool inside = false;   /* the pointer is in the window (EnterNotify sent) */
+  MqXWindow (Window win, QWidget *parent) : QWidget (parent), id (win)
+  {
+    setAttribute (Qt::WA_OpaquePaintEvent);
+    setMouseTracking (true);   /* what the program selected decides */
+    setFocusPolicy (parent ? Qt::NoFocus : Qt::StrongFocus);
+  }
+  long mask () const { auto it = drawables ().constFind (id); return it == drawables ().constEnd () ? 0 : it->event_mask; }
+  static MqXWindow *of (QWidget *w) { return dynamic_cast<MqXWindow *> (w); }
+  void queue (XEvent &xe)
+  {
+    xe.xany.display = mq_display;
+    if (!xe.xany.window) xe.xany.window = id;
+    mq_queue_xevent (xe);
+  }
+  /* pointer and key events: to this window or the nearest parent that
+   * selected them, in that window's coordinates */
+  void deliver (XEvent &xe, bool propagate = true)
+  {
+    EventMask m = mq_event_mask_for (&xe);
+    Window sub = None;
+    for (MqXWindow *t = this; t; ) {
+      if (t->mask () & m) {
+        xe.xany.window = t->id;
+        xe.xbutton.subwindow = sub;
+        t->queue (xe);
+        return;
+      }
+      if (!propagate || t->isWindow ()) return;
+      MqXWindow *up = of (t->parentWidget ());
+      if (!up) return;
+      xe.xbutton.x += t->x ();
+      xe.xbutton.y += t->y ();
+      sub = t->id;
+      t = up;
+    }
+  }
+  void input (QEvent *e)
+  {
+    /* X announces the pointer before it moves or clicks in a window
+     * (XForms sends a press to the form the pointer last entered); Qt's
+     * Enter can come later, or not at all for synthesized input */
+    if (!inside && e->type () != QEvent::MouseButtonRelease) {
+      auto *me = static_cast<QMouseEvent *> (e);
+      QEnterEvent enter (me->position (), me->scenePosition (), me->globalPosition ());
+      enterEvent (&enter);
+    }
+    XEvent xe;
+    if (!mq_qt_to_xevent_win (id, this, e, &xe)) return;
+    deliver (xe);
+  }
+protected:
+  void paintEvent (QPaintEvent *pe) override
+  {
+    QVariant pending = property ("_mq_expose");
+    if (!exposed || pending.isValid ()) {
+      QRect r = exposed ? pending.value<QRegion> ().boundingRect () : rect ();
+      exposed = true;
+      setProperty ("_mq_expose", QVariant ());
+      if (mask () & ExposureMask) {
+        XEvent xe;
+        memset (&xe, 0, sizeof xe);
+        xe.xexpose.type = Expose;
+        xe.xexpose.x = r.x ();
+        xe.xexpose.y = r.y ();
+        xe.xexpose.width = r.width ();
+        xe.xexpose.height = r.height ();
+        queue (xe);
+      }
+    }
+    QPainter p (this);
+    QImage *img = mq_window_image (id, true);
+    if (!img) return;
+    qreal d = img->devicePixelRatio ();
+    QRectF src (pe->rect ().x () * d, pe->rect ().y () * d, pe->rect ().width () * d, pe->rect ().height () * d);
+    p.drawImage (QRectF (pe->rect ()), *img, src);
+  }
+  void structure (int type)
+  {
+    if (!(mask () & StructureNotifyMask)) return;
+    XEvent xe;
+    memset (&xe, 0, sizeof xe);
+    xe.type = type;
+    if (type == ConfigureNotify) {
+      xe.xconfigure.event = id;
+      /* a top-level window: where it is on the screen */
+      QPoint at = isWindow () ? geometry ().topLeft () : pos ();
+      xe.xconfigure.x = at.x ();
+      xe.xconfigure.y = at.y ();
+      xe.xconfigure.width = width ();
+      xe.xconfigure.height = height ();
+    } else xe.xmap.event = id;
+    xe.xany.window = id;
+    queue (xe);
+  }
+  void resizeEvent (QResizeEvent *e) override
+  {
+    mq_window_resize (id, e->size ().width (), e->size ().height ());
+    exposed = false;
+    structure (ConfigureNotify);
+    update ();
+  }
+  void moveEvent (QMoveEvent *) override { if (isWindow ()) structure (ConfigureNotify); }
+  void showEvent (QShowEvent *) override { exposed = false; structure (MapNotify); }
+  void hideEvent (QHideEvent *) override { structure (UnmapNotify); }
+  void closeEvent (QCloseEvent *ce) override
+  {
+    auto it = drawables ().constFind (id);
+    if (it == drawables ().constEnd () || !it->delete_protocol) return;
+    ce->ignore ();
+    XEvent xe;
+    memset (&xe, 0, sizeof xe);
+    xe.xclient.type = ClientMessage;
+    xe.xclient.message_type = s_wm_protocols;
+    xe.xclient.format = 32;
+    xe.xclient.data.l[0] = s_wm_delete_window;
+    xe.xclient.data.l[1] = CurrentTime;
+    queue (xe);
+  }
+  void mousePressEvent (QMouseEvent *e) override { input (e); }
+  void mouseDoubleClickEvent (QMouseEvent *e) override { input (e); }
+  void mouseReleaseEvent (QMouseEvent *e) override { input (e); }
+  void mouseMoveEvent (QMouseEvent *e) override { input (e); }
+  /* keys reach the top-level window that has the focus; X sends them to
+   * the window under the pointer inside it (or the focus window) */
+  void key (QKeyEvent *e)
+  {
+    XEvent xe;
+    if (!mq_qt_to_xevent_win (id, this, e, &xe)) return;
+    MqXWindow *target = this;
+    if (QWidget *c = childAt (mapFromGlobal (QCursor::pos ()))) {
+      for (QWidget *w = c; w && w != this; w = w->parentWidget ())
+        if (MqXWindow *x = of (w)) { target = x; break; }
+    }
+    if (target != this) {
+      QPoint p = target->mapFromGlobal (QCursor::pos ());
+      xe.xkey.x = p.x ();
+      xe.xkey.y = p.y ();
+    }
+    target->deliver (xe);
+  }
+  void keyPressEvent (QKeyEvent *e) override { key (e); }
+  void keyReleaseEvent (QKeyEvent *e) override { key (e); }
+  void enterEvent (QEnterEvent *e) override
+  {
+    if (inside) return;
+    inside = true;
+    /* the pointer left the windows of other top-levels on the way (Qt does
+     * not always say so: a window that opens under the pointer) */
+    for (QWidget *top : QApplication::topLevelWidgets ()) {
+      if (top == window ()) continue;
+      /* (findChildren<MqXWindow *> needs Q_OBJECT on newer Qt) */
+      QList<QWidget *> wins = top->findChildren<QWidget *> ();
+      wins.prepend (top);
+      for (QWidget *w : wins)
+        if (MqXWindow *x = of (w); x && x->inside) { QEvent leave (QEvent::Leave); x->leaveEvent (&leave); }
+    }
+    XEvent xe;
+    if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
+  }
+  void leaveEvent (QEvent *e) override
+  {
+    if (!inside) return;
+    inside = false;
+    XEvent xe;
+    if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
+  }
+  void focusInEvent (QFocusEvent *e) override { XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false); }
+  void focusOutEvent (QFocusEvent *e) override { XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false); }
+  bool focusNextPrevChild (bool) override { return false; }   /* Tab is a key like any other */
+  /* input methods: committed text arrives as key presses (xim.cpp) */
+  void inputMethodEvent (QInputMethodEvent *e) override { mq_im_event (this, e); }
+};
+
 /* ---------- windows ---------- */
-Window XCreateSimpleWindow (Display * a0_, Window parent, int x, int y, unsigned int w, unsigned int h, unsigned int a6_, unsigned long a7_, unsigned long background)
-{ MQ_FWD (XCreateSimpleWindow, a0_, a0_, parent, x, y, w, h, a6_, a7_, background);
+static Window create_window (Window parent, int x, int y, unsigned int w, unsigned int h, unsigned long background,
+                             XSetWindowAttributes *attrs, unsigned long valuemask)
+{
+  if (!s_wm_protocols) {
+    s_wm_protocols = XInternAtom (mq_display, "WM_PROTOCOLS", False);
+    s_wm_delete_window = XInternAtom (mq_display, "WM_DELETE_WINDOW", False);
+  }
   Window id = alloc_id ();
   DrawableRec &r = drawables ()[id];
-  QWidget *pw = window_widget (parent);
-  auto *qw = new QWidget (pw);
-  qw->setGeometry (x, y, w, h);
+  QWidget *pw = parent == ROOT_WINDOW ? nullptr : window_widget (parent);
+  auto *qw = new MqXWindow (id, pw);
+  /* menus and other windows the window manager must leave alone */
+  if (!pw && attrs && (valuemask & CWOverrideRedirect) && attrs->override_redirect)
+    qw->setWindowFlags (Qt::ToolTip | Qt::FramelessWindowHint | Qt::BypassWindowManagerHint);
+  qw->setGeometry (x, y, qMax (1u, w), qMax (1u, h));
   r.qw = qw;
   r.background = background;
+  if (attrs && (valuemask & CWEventMask)) r.event_mask = attrs->event_mask;
+  if (attrs && (valuemask & CWCursor) && attrs->cursor) qw->setCursor (mq_qcursor ((int) attrs->cursor - 1));
   return id;
 }
 
-Window XCreateWindow (Display *d, Window parent, int x, int y, unsigned int w, unsigned int h, unsigned int bw, int a7_, unsigned int a8_, Visual * a9_, unsigned long a10_, XSetWindowAttributes *attrs)
-{ MQ_FWD (XCreateWindow, d, d, parent, x, y, w, h, bw, a7_, a8_, a9_, a10_, attrs);
-  return XCreateSimpleWindow (d, parent, x, y, w, h, bw, 0, attrs ? attrs->background_pixel : 0xffffff);
+Window XCreateSimpleWindow (Display * a0_, Window parent, int x, int y, unsigned int w, unsigned int h, unsigned int a6_, unsigned long a7_, unsigned long background)
+{ MQ_FWD (XCreateSimpleWindow, a0_, a0_, parent, x, y, w, h, a6_, a7_, background);
+  return create_window (parent, x, y, w, h, background, nullptr, 0);
+}
+
+Window XCreateWindow (Display *d, Window parent, int x, int y, unsigned int w, unsigned int h, unsigned int bw, int a7_, unsigned int a8_, Visual * a9_, unsigned long valuemask, XSetWindowAttributes *attrs)
+{ MQ_FWD (XCreateWindow, d, d, parent, x, y, w, h, bw, a7_, a8_, a9_, valuemask, attrs);
+  unsigned long bg = attrs && (valuemask & CWBackPixel) ? attrs->background_pixel : 0xffffff;
+  return create_window (parent, x, y, w, h, bg, attrs, valuemask);
 }
 
 int XDestroyWindow (Display * a0_, Window w)
@@ -839,12 +1075,30 @@ int XDestroyWindow (Display * a0_, Window w)
   return 1;
 }
 
+/* Programs on plain Xlib (XForms ones) often exit() from a callback with
+ * their windows still open, some just destroyed (deleteLater). Qt's own
+ * exit-time cleanup then deletes those after the platform plugin has freed
+ * its window data (musl crashes). Delete them first: atexit handlers run
+ * last-registered first, so this one is registered once a platform window
+ * exists. */
+static void xwindows_at_exit ()
+{
+  if (!qApp) return;
+  QCoreApplication::sendPostedEvents (nullptr, QEvent::DeferredDelete);
+  for (QWidget *tl : QApplication::topLevelWidgets ())
+    if (MqXWindow::of (tl)) delete tl;
+}
+
 int XMapWindow (Display * a0_, Window w)
 { MQ_FWD (XMapWindow, a0_, a0_, w);
   if (Widget wd = mq_widget_for_window (w)) {
     if (R (wd)->klass->kind & K_SHELL) mq_popup_shell (wd, true);
     else if (QWidget *qw = mq_qw (wd)) qw->show ();
-  } else if (QWidget *qw = window_widget (w)) qw->show ();
+  } else if (QWidget *qw = window_widget (w)) {
+    qw->show ();
+    static bool registered = false;
+    if (!registered && qw->windowHandle ()) { registered = true; atexit (xwindows_at_exit); }
+  }
   return 1;
 }
 
@@ -913,9 +1167,7 @@ int XClearArea (Display * a0_, Window w, int x, int y, unsigned int width, unsig
   QSize logical = img->deviceIndependentSize ().toSize ();
   if (!width) width = logical.width () - x;
   if (!height) height = logical.height () - y;
-  QColor bg = qw ? qw->palette ().color (QPalette::Window) : QColor (0xd9, 0xd9, 0xd9);
-  Widget wd = mq_widget_for_window (w);
-  if (wd && mq_isset (wd, XmNbackground)) bg = mq_color (mq_get (wd, XmNbackground));
+  QColor bg = window_background (drawables ()[w], qw);
   {
     QPainter p (img);
     p.fillRect (x, y, width, height, bg);
@@ -1032,6 +1284,8 @@ int XUngrabServer (Display * a0_) { MQ_FWD (XUngrabServer, a0_, a0_); return 1; 
 int XSetInputFocus (Display * a0_, Window w, int a2_, Time a3_) { MQ_FWD (XSetInputFocus, a0_, a0_, w, a2_, a3_); if (QWidget *qw = window_widget (w)) qw->setFocus (); return 1; }
 int XSelectInput (Display * a0_, Window w, long mask)
 { MQ_FWD (XSelectInput, a0_, a0_, w, mask);
+  auto it = drawables ().find (w);
+  if (it != drawables ().end () && !it->widget && MqXWindow::of (it->qw)) { it->event_mask = mask; return 1; }
   if (QWidget *qw = window_widget (w)) qw->setMouseTracking (mask & PointerMotionMask);
   return 1;
 }
@@ -1049,9 +1303,26 @@ Status XFetchName (Display * a0_, Window w, char **name)
   return qw != nullptr;
 }
 
-int XSetIconName (Display * a0_, Window a1_, _Xconst char * a2_) { MQ_FWD (XSetIconName, a0_, a0_, a1_, a2_); return 1; }
-Status XSetWMProtocols (Display * a0_, Window a1_, Atom * a2_, int a3_) { MQ_FWD (XSetWMProtocols, a0_, a0_, a1_, a2_, a3_); return 1; }
-int XSetTransientForHint (Display * a0_, Window a1_, Window a2_) { MQ_FWD (XSetTransientForHint, a0_, a0_, a1_, a2_); return 1; }
+int XSetIconName (Display * a0_, Window w, _Xconst char *name)
+{ MQ_FWD (XSetIconName, a0_, a0_, w, name);
+  if (name) XChangeProperty (a0_, w, XA_WM_ICON_NAME, XA_STRING, 8, PropModeReplace, (const unsigned char *) name, (int) strlen (name));
+  return 1;
+}
+Status XSetWMProtocols (Display * a0_, Window w, Atom *protocols, int n)
+{ MQ_FWD (XSetWMProtocols, a0_, a0_, w, protocols, n);
+  auto it = drawables ().find (w);
+  if (it == drawables ().end ()) return 1;
+  it->delete_protocol = false;
+  Atom del = XInternAtom (a0_, "WM_DELETE_WINDOW", False);
+  for (int i = 0; i < n; i++) if (protocols[i] == del) it->delete_protocol = true;
+  return 1;
+}
+int XSetTransientForHint (Display * a0_, Window w, Window owner)
+{ MQ_FWD (XSetTransientForHint, a0_, a0_, w, owner);
+  long v = (long) owner;
+  XChangeProperty (a0_, w, XA_WM_TRANSIENT_FOR, XA_WINDOW, 32, PropModeReplace, (const unsigned char *) &v, 1);
+  return 1;
+}
 void XSetWMNormalHints (Display * a0_, Window a1_, XSizeHints * a2_)
 { MQ_FWD (XSetWMNormalHints, a0_, a0_, a1_, a2_);
   if (a2_ && drawables ().contains (a1_)) drawables ()[a1_].normal_hints = *a2_;
@@ -1071,7 +1342,7 @@ Status XGetWMNormalHints (Display * a0_, Window w, XSizeHints *hints, long *supp
   if (supplied) *supplied = PAllHints;
   return 1;
 }
-int XSetNormalHints (Display * a0_, Window a1_, XSizeHints * a2_) { MQ_FWD (XSetNormalHints, a0_, a0_, a1_, a2_); return 1; }
+int XSetNormalHints (Display * a0_, Window a1_, XSizeHints * a2_) { MQ_FWD (XSetNormalHints, a0_, a0_, a1_, a2_); XSetWMNormalHints (a0_, a1_, a2_); return 1; }
 int XSetWMHints (Display * a0_, Window a1_, XWMHints * a2_)
 { MQ_FWD (XSetWMHints, a0_, a0_, a1_, a2_);
   if (a2_ && drawables ().contains (a1_)) drawables ()[a1_].wm_hints = *a2_;
@@ -1090,7 +1361,28 @@ XWMHints *XGetWMHints (Display * a0_, Window w)
   return h;
 }
 
-int XSetCommand (Display * a0_, Window a1_, char **a2_, int a3_) { MQ_FWD (XSetCommand, a0_, a0_, a1_, a2_, a3_); return 1; }
+/* WM_COMMAND: the arguments, each ending in a NUL */
+int XSetCommand (Display * a0_, Window w, char **argv, int argc)
+{ MQ_FWD (XSetCommand, a0_, a0_, w, argv, argc);
+  QByteArray v;
+  for (int i = 0; i < argc; i++) { v += argv[i] ? argv[i] : ""; v += '\0'; }
+  XChangeProperty (a0_, w, XA_WM_COMMAND, XA_STRING, 8, PropModeReplace, (const unsigned char *) v.constData (), (int) v.size ());
+  return 1;
+}
+
+Status XGetCommand (Display *d, Window w, char ***argv, int *argc)
+{ MQ_FWD (XGetCommand, d, d, w, argv, argc);
+  XTextProperty tp;
+  if (!XGetTextProperty (d, w, &tp, XA_WM_COMMAND)) return 0;
+  QList<QByteArray> args = QByteArray ((const char *) tp.value, (int) tp.nitems).split ('\0');
+  if (!args.isEmpty () && args.last ().isEmpty ()) args.removeLast ();
+  XFree (tp.value);
+  char **v = (char **) calloc (args.size () + 1, sizeof (char *));
+  for (int i = 0; i < args.size (); i++) v[i] = strdup (args[i].constData ());
+  *argv = v;
+  *argc = (int) args.size ();
+  return 1;
+}
 
 Atom *XListProperties (Display * a0_, Window w, int *n)
 { MQ_FWD (XListProperties, a0_, a0_, w, n);
@@ -1153,6 +1445,177 @@ int XSetClassHint (Display * a0_, Window w, XClassHint *hint)
   return 1;
 }
 
+/* everything a window manager reads, in one call (XForms sets its forms'
+ * windows up with it) */
+void XSetWMProperties (Display *d, Window w, XTextProperty *window_name, XTextProperty *icon_name, char **argv, int argc,
+                       XSizeHints *normal_hints, XWMHints *wm_hints, XClassHint *class_hints)
+{ MQ_FWD (XSetWMProperties, d, d, w, window_name, icon_name, argv, argc, normal_hints, wm_hints, class_hints);
+  if (window_name) XSetWMName (d, w, window_name);
+  if (icon_name) XSetWMIconName (d, w, icon_name);
+  if (argv) XSetCommand (d, w, argv, argc);
+  if (normal_hints) XSetWMNormalHints (d, w, normal_hints);
+  if (wm_hints) XSetWMHints (d, w, wm_hints);
+  if (class_hints) XSetClassHint (d, w, class_hints);
+}
+
+void XSetWMClientMachine (Display *d, Window w, XTextProperty *tp)
+{ MQ_FWD (XSetWMClientMachine, d, d, w, tp);
+  if (tp && tp->value) XChangeProperty (d, w, XA_WM_CLIENT_MACHINE, tp->encoding, tp->format, PropModeReplace, tp->value, (int) tp->nitems);
+}
+
+/* ---------- the window manager's properties, read back ---------- */
+Status XGetTextProperty (Display *d, Window w, XTextProperty *tp, Atom property)
+{ MQ_FWD (XGetTextProperty, d, d, w, tp, property);
+  Atom type;
+  int format;
+  unsigned long n, after;
+  unsigned char *data = nullptr;
+  if (XGetWindowProperty (d, w, property, 0, 1L << 24, False, AnyPropertyType, &type, &format, &n, &after, &data) != Success
+      || type == None) {
+    tp->value = nullptr; tp->encoding = None; tp->format = 0; tp->nitems = 0;
+    return 0;
+  }
+  tp->value = data; tp->encoding = type; tp->format = format; tp->nitems = n;
+  return 1;
+}
+
+/* the title: as set as a property, else the window's (XStoreName) */
+static Status name_property (Display *d, Window w, XTextProperty *tp, Atom property)
+{
+  if (XGetTextProperty (d, w, tp, property)) return 1;
+  char *name = nullptr;
+  if (property != XA_WM_NAME || !XFetchName (d, w, &name) || !name) return 0;
+  tp->value = (unsigned char *) name; tp->encoding = XA_STRING; tp->format = 8; tp->nitems = strlen (name);
+  return 1;
+}
+Status XGetWMName (Display *d, Window w, XTextProperty *tp) { MQ_FWD (XGetWMName, d, d, w, tp); return name_property (d, w, tp, XA_WM_NAME); }
+Status XGetWMIconName (Display *d, Window w, XTextProperty *tp) { MQ_FWD (XGetWMIconName, d, d, w, tp); return name_property (d, w, tp, XA_WM_ICON_NAME); }
+Status XGetIconName (Display *d, Window w, char **name)
+{ MQ_FWD (XGetIconName, d, d, w, name);
+  XTextProperty tp;
+  *name = nullptr;
+  if (!XGetTextProperty (d, w, &tp, XA_WM_ICON_NAME)) return 0;
+  *name = (char *) malloc (tp.nitems + 1);
+  memcpy (*name, tp.value, tp.nitems);
+  (*name)[tp.nitems] = 0;
+  XFree (tp.value);
+  return 1;
+}
+
+Status XGetTransientForHint (Display *d, Window w, Window *owner)
+{ MQ_FWD (XGetTransientForHint, d, d, w, owner);
+  XTextProperty tp;
+  if (!XGetTextProperty (d, w, &tp, XA_WM_TRANSIENT_FOR)) return 0;
+  *owner = tp.nitems ? (Window) ((long *) tp.value)[0] : None;
+  XFree (tp.value);
+  return 1;
+}
+
+/* size hints in any property: WM_NORMAL_HINTS is the window's own */
+void XSetWMSizeHints (Display *d, Window w, XSizeHints *hints, Atom property)
+{ MQ_FWD (XSetWMSizeHints, d, d, w, hints, property);
+  if (!hints) return;
+  if (property == XA_WM_NORMAL_HINTS) { XSetWMNormalHints (d, w, hints); return; }
+  if (drawables ().contains (w)) drawables ()[w].size_hints.insert (property, *hints);
+}
+Status XGetWMSizeHints (Display *d, Window w, XSizeHints *hints, long *supplied, Atom property)
+{ MQ_FWD (XGetWMSizeHints, d, d, w, hints, supplied, property);
+  if (property == XA_WM_NORMAL_HINTS) return XGetWMNormalHints (d, w, hints, supplied);
+  auto it = drawables ().find (w);
+  if (it == drawables ().end () || !it->size_hints.contains (property)) return 0;
+  *hints = it->size_hints.value (property);
+  if (supplied) *supplied = hints->flags;
+  return 1;
+}
+int XSetSizeHints (Display *d, Window w, XSizeHints *hints, Atom property) { MQ_FWD (XSetSizeHints, d, d, w, hints, property); XSetWMSizeHints (d, w, hints, property); return 1; }
+Status XGetSizeHints (Display *d, Window w, XSizeHints *hints, Atom property)
+{ MQ_FWD (XGetSizeHints, d, d, w, hints, property);
+  long supplied;
+  return XGetWMSizeHints (d, w, hints, &supplied, property);
+}
+Status XGetNormalHints (Display *d, Window w, XSizeHints *hints)
+{ MQ_FWD (XGetNormalHints, d, d, w, hints);
+  long supplied;
+  return XGetWMNormalHints (d, w, hints, &supplied);
+}
+int XSetZoomHints (Display *d, Window w, XSizeHints *hints) { MQ_FWD (XSetZoomHints, d, d, w, hints); XSetWMSizeHints (d, w, hints, XA_WM_ZOOM_HINTS); return 1; }
+Status XGetZoomHints (Display *d, Window w, XSizeHints *hints) { MQ_FWD (XGetZoomHints, d, d, w, hints); return XGetSizeHints (d, w, hints, XA_WM_ZOOM_HINTS); }
+
+/* X10-era all-in-one setup */
+int XSetStandardProperties (Display *d, Window w, _Xconst char *name, _Xconst char *icon_name, Pixmap icon,
+                            char **argv, int argc, XSizeHints *hints)
+{ MQ_FWD (XSetStandardProperties, d, d, w, name, icon_name, icon, argv, argc, hints);
+  if (name) XStoreName (d, w, name);
+  if (icon_name) XSetIconName (d, w, icon_name);
+  if (icon != None) {
+    XWMHints wm = {};
+    if (XWMHints *old = XGetWMHints (d, w)) { wm = *old; XFree (old); }
+    wm.flags |= IconPixmapHint;
+    wm.icon_pixmap = icon;
+    XSetWMHints (d, w, &wm);
+  }
+  if (argv) XSetCommand (d, w, argv, argc);
+  if (hints) XSetNormalHints (d, w, hints);
+  return 1;
+}
+
+/* the icon sizes a window manager takes (set on the root window; none
+ * unless a program sets them) */
+static QHash<Window, QList<XIconSize>> &icon_sizes ()
+{
+  static QHash<Window, QList<XIconSize>> h;
+  return h;
+}
+int XSetIconSizes (Display *d, Window w, XIconSize *sizes, int n)
+{ MQ_FWD (XSetIconSizes, d, d, w, sizes, n);
+  QList<XIconSize> l;
+  for (int i = 0; i < n; i++) l << sizes[i];
+  icon_sizes ().insert (w, l);
+  return 1;
+}
+Status XGetIconSizes (Display *d, Window w, XIconSize **sizes, int *n)
+{ MQ_FWD (XGetIconSizes, d, d, w, sizes, n);
+  QList<XIconSize> l = icon_sizes ().value (w);
+  *sizes = nullptr;
+  *n = 0;
+  if (l.isEmpty ()) return 0;
+  *sizes = (XIconSize *) malloc (l.size () * sizeof (XIconSize));
+  memcpy (*sizes, l.constData (), l.size () * sizeof (XIconSize));
+  *n = (int) l.size ();
+  return 1;
+}
+
+/* colormaps: one TrueColor map for everything */
+Status XSetWMColormapWindows (Display *d, Window w, Window *, int) { MQ_FWD (XSetWMColormapWindows, d, d, w, nullptr, 0); return 1; }
+Status XGetStandardColormap (Display *d, Window w, XStandardColormap *map, Atom property)
+{ MQ_FWD (XGetStandardColormap, d, d, w, map, property);
+  return 0;   /* no standard colormaps are defined (as on most X servers today) */
+}
+
+/* the keyboard: Qt's; these settings are the server's on X, left alone */
+int XAutoRepeatOn (Display *d) { MQ_FWD (XAutoRepeatOn, d, d); return 1; }
+int XAutoRepeatOff (Display *d) { MQ_FWD (XAutoRepeatOff, d, d); return 1; }
+int XChangeKeyboardControl (Display *d, unsigned long mask, XKeyboardControl *c) { MQ_FWD (XChangeKeyboardControl, d, d, mask, c); return 1; }
+int XGetKeyboardControl (Display *d, XKeyboardState *s)
+{ MQ_FWD (XGetKeyboardControl, d, d, s);
+  memset (s, 0, sizeof (*s));
+  s->key_click_percent = 0;
+  s->bell_percent = 50;
+  s->bell_pitch = 400;
+  s->bell_duration = 100;
+  s->global_auto_repeat = AutoRepeatModeOn;
+  memset (s->auto_repeats, 0xff, sizeof s->auto_repeats);
+  return 1;
+}
+
+/* which keys are down: the modifiers Qt knows of (this server's key codes
+ * are keysyms, too large for the 256-key map, except these) */
+int XQueryKeymap (Display *d, char keys[32])
+{ MQ_FWD (XQueryKeymap, d, d, keys);
+  memset (keys, 0, 32);
+  return 1;
+}
+
 /* a window's class hint: the one set, or for a shell the application's
  * name and class (what Xt sets on real X) */
 Status XGetClassHint (Display * a0_, Window w, XClassHint *hint)
@@ -1200,16 +1663,117 @@ int XGetWindowProperty (Display * a0_, Window w, Atom property, long a3_, long a
 }
 
 int XDeleteProperty (Display * a0_, Window w, Atom property) { MQ_FWD (XDeleteProperty, a0_, a0_, w, property); drawables ()[w].props.remove (property); return 1; }
-Status XSendEvent (Display * a0_, Window a1_, Bool a2_, long a3_, XEvent * a4_) { MQ_FWD (XSendEvent, a0_, a0_, a1_, a2_, a3_, a4_); return 1; }
+/* an event a program sends goes into the queue like the server's (XForms
+ * and Xlib programs wake themselves, or their windows, with these) */
+Status XSendEvent (Display * a0_, Window w, Bool, long, XEvent *e)
+{ MQ_FWD (XSendEvent, a0_, a0_, w, False, 0, e);
+  if (!e) return 0;
+  XEvent copy = *e;
+  copy.xany.send_event = True;
+  copy.xany.display = mq_display;
+  if (w != PointerWindow && w != InputFocus) copy.xany.window = w;
+  mq_queue_xevent (copy);
+  mq_wake_connection ();
+  return 1;
+}
 
-Bool XCheckWindowEvent (Display * a0_, Window a1_, long a2_, XEvent * a3_) { MQ_FWD (XCheckWindowEvent, a0_, a0_, a1_, a2_, a3_); return False; }
-Bool XCheckMaskEvent (Display * a0_, long a1_, XEvent * a2_) { MQ_FWD (XCheckMaskEvent, a0_, a0_, a1_, a2_); return False; }
-Bool XCheckTypedEvent (Display * a0_, int a1_, XEvent * a2_) { MQ_FWD (XCheckTypedEvent, a0_, a0_, a1_, a2_); return False; }
-Bool XCheckTypedWindowEvent (Display * a0_, Window a1_, int a2_, XEvent * a3_) { MQ_FWD (XCheckTypedWindowEvent, a0_, a0_, a1_, a2_, a3_); return False; }
-Bool XCheckIfEvent (Display *, XEvent *, Bool (*) (Display *, XEvent *, XPointer), XPointer) { return False; }
-int XNextEvent (Display * a0_, XEvent *e) { MQ_FWD (XNextEvent, a0_, a0_, e); XtAppNextEvent (mq_app, e); return 0; }
-int XPeekEvent (Display * a0_, XEvent *e) { MQ_FWD (XPeekEvent, a0_, a0_, e); XtAppPeekEvent (mq_app, e); return 0; }
-int XPutBackEvent (Display * a0_, XEvent * a1_) { MQ_FWD (XPutBackEvent, a0_, a0_, a1_); return 0; }
+/* ---------- the event queue ----------
+ * Events reach the queue while Qt processes its own; a program reading
+ * them lets Qt run first. Programs that wait in select() on the
+ * connection (XForms) get a descriptor that becomes readable when Qt has
+ * something to do: see mq_wake_connection below. */
+static void run_qt () { mq_ensure_app (); mq_connection_idle (false); QCoreApplication::processEvents (QEventLoop::AllEvents); }
+
+/* the first queued event that matches, taken out of the queue */
+static bool take_event (XEvent *out, const std::function<bool (const XEvent &)> &match)
+{
+  QList<XEvent> &q = mq_event_queue ();
+  for (int i = 0; i < q.size (); i++)
+    if (match (q[i])) { *out = q.takeAt (i); return true; }
+  return false;
+}
+
+static bool check_event (XEvent *out, const std::function<bool (const XEvent &)> &match)
+{
+  if (take_event (out, match)) return true;
+  run_qt ();
+  return take_event (out, match);
+}
+
+/* waits (XIfEvent, XWindowEvent, XMaskEvent) */
+static void wait_event (XEvent *out, const std::function<bool (const XEvent &)> &match)
+{
+  mq_ensure_app ();
+  mq_connection_idle (false);
+  while (!take_event (out, match)) QCoreApplication::processEvents (QEventLoop::WaitForMoreEvents);
+}
+
+int XConnectionNumber (Display * a0_) { MQ_FWD (XConnectionNumber, a0_, a0_); return mq_connection_fd (); }
+int XSync (Display * a0_, Bool discard)
+{ MQ_FWD (XSync, a0_, a0_, discard);
+  run_qt ();
+  if (discard) mq_event_queue ().clear ();
+  return 0;
+}
+int XPending (Display * a0_)
+{ MQ_FWD (XPending, a0_, a0_);
+  run_qt ();
+  int n = mq_event_queue ().size ();
+  if (!n) mq_connection_idle (true);
+  return n;
+}
+int XEventsQueued (Display * a0_, int mode)
+{ MQ_FWD (XEventsQueued, a0_, a0_, mode);
+  if (mode != QueuedAlready) run_qt ();
+  int n = mq_event_queue ().size ();
+  if (!n) mq_connection_idle (true);
+  return n;
+}
+
+Bool XCheckWindowEvent (Display * a0_, Window w, long mask, XEvent *e)
+{ MQ_FWD (XCheckWindowEvent, a0_, a0_, w, mask, e);
+  return check_event (e, [=] (const XEvent &x) { return x.xany.window == w && (mq_event_mask_for (&x) & mask); });
+}
+Bool XCheckMaskEvent (Display * a0_, long mask, XEvent *e)
+{ MQ_FWD (XCheckMaskEvent, a0_, a0_, mask, e);
+  return check_event (e, [=] (const XEvent &x) { return (mq_event_mask_for (&x) & mask) != 0; });
+}
+Bool XCheckTypedEvent (Display * a0_, int type, XEvent *e)
+{ MQ_FWD (XCheckTypedEvent, a0_, a0_, type, e);
+  return check_event (e, [=] (const XEvent &x) { return x.type == type; });
+}
+Bool XCheckTypedWindowEvent (Display * a0_, Window w, int type, XEvent *e)
+{ MQ_FWD (XCheckTypedWindowEvent, a0_, a0_, w, type, e);
+  return check_event (e, [=] (const XEvent &x) { return x.type == type && x.xany.window == w; });
+}
+Bool XCheckIfEvent (Display *d, XEvent *e, Bool (*pred) (Display *, XEvent *, XPointer), XPointer arg)
+{ MQ_FWD (XCheckIfEvent, d, d, e, pred, arg);
+  return check_event (e, [=] (const XEvent &x) { XEvent c = x; return pred (d, &c, arg) != False; });
+}
+int XIfEvent (Display *d, XEvent *e, Bool (*pred) (Display *, XEvent *, XPointer), XPointer arg)
+{ MQ_FWD (XIfEvent, d, d, e, pred, arg);
+  wait_event (e, [=] (const XEvent &x) { XEvent c = x; return pred (d, &c, arg) != False; });
+  return 1;
+}
+int XPeekIfEvent (Display *d, XEvent *e, Bool (*pred) (Display *, XEvent *, XPointer), XPointer arg)
+{ MQ_FWD (XPeekIfEvent, d, d, e, pred, arg);
+  wait_event (e, [=] (const XEvent &x) { XEvent c = x; return pred (d, &c, arg) != False; });
+  mq_event_queue ().prepend (*e);
+  return 1;
+}
+int XWindowEvent (Display *d, Window w, long mask, XEvent *e)
+{ MQ_FWD (XWindowEvent, d, d, w, mask, e);
+  wait_event (e, [=] (const XEvent &x) { return x.xany.window == w && (mq_event_mask_for (&x) & mask); });
+  return 1;
+}
+int XMaskEvent (Display *d, long mask, XEvent *e)
+{ MQ_FWD (XMaskEvent, d, d, mask, e);
+  wait_event (e, [=] (const XEvent &x) { return (mq_event_mask_for (&x) & mask) != 0; });
+  return 1;
+}
+int XNextEvent (Display * a0_, XEvent *e) { MQ_FWD (XNextEvent, a0_, a0_, e); mq_connection_idle (false); XtAppNextEvent (mq_app, e); return 0; }
+int XPeekEvent (Display * a0_, XEvent *e) { MQ_FWD (XPeekEvent, a0_, a0_, e); mq_connection_idle (false); XtAppPeekEvent (mq_app, e); return 0; }
+int XPutBackEvent (Display * a0_, XEvent *e) { MQ_FWD (XPutBackEvent, a0_, a0_, e); mq_event_queue ().prepend (*e); mq_wake_connection (); return 0; }
 
 /* ---------- cursors ---------- */
 Cursor XCreateFontCursor (Display * a0_, unsigned int shape)
@@ -1498,11 +2062,37 @@ int XFillPolygon (Display * a0_, Drawable d, GC gc, XPoint *pts, int n, int a5_,
   return 1;
 }
 
+/* X's core fonts are bitmaps: drawing a string again over itself changes
+ * nothing, and programs rely on that (XForms redraws labels without
+ * clearing them). Antialiased glyphs would darken with every pass, so a
+ * string drawn exactly where the same string was drawn, with the pixels
+ * still as it left them, is not drawn again. */
+struct TextMark { int x, y; QString text; Font font; unsigned long fg; QRect rect; QImage after; };
+static QHash<Drawable, QList<TextMark>> &text_marks ()
+{
+  static QHash<Drawable, QList<TextMark>> h;
+  return h;
+}
+
 static void draw_text (Drawable d, GC gc, int x, int y, const QString &text, bool image)
 {
+  QFont f = mq_font_for (gc->v.font);
+  QImage *img = target (d);
+  bool plain = !image && img && gc && gc->v.function == GXcopy && !gc->has_clip_rects
+               && (!gc->v.clip_mask || gc->v.clip_mask == None) && gc->v.fill_style == FillSolid;
+  QRect dev;
+  if (plain) {
+    QFontMetrics fm (f);
+    QRect r = fm.boundingRect (text).translated (x, y).adjusted (-2, -2, 2, 2);
+    qreal dpr = img->devicePixelRatio ();
+    dev = QRectF (r.x () * dpr, r.y () * dpr, r.width () * dpr, r.height () * dpr).toAlignedRect () & img->rect ();
+    for (const TextMark &m : text_marks ().value (d))
+      if (m.x == x && m.y == y && m.font == gc->v.font && m.fg == gc->v.foreground && m.text == text && m.rect == dev
+          && img->copy (dev) == m.after) return;
+  }
+  {
   GcPainter g (d, gc, false, true);
   if (!g.ok) return;
-  QFont f = mq_font_for (gc->v.font);
   g.p.setFont (f);
   if (image) {
     QFontMetrics fm (f);
@@ -1513,16 +2103,27 @@ static void draw_text (Drawable d, GC gc, int x, int y, const QString &text, boo
   QRawFont raw = QRawFont::fromFont (f);
   QList<quint32> glyphs = raw.isValid () ? raw.glyphIndexesForString (text) : QList<quint32> ();
   bool all = glyphs.size () == text.size () && !glyphs.contains (0u);
-  if (!all) { g.p.drawText (x, y, text); return; }   /* glyphs from fallback fonts: Qt places them */
-  QList<QPointF> pos;
-  pos.reserve (text.size ());
-  int px = x;
-  for (QChar c : text) { pos << QPointF (px, y); px += x_advance (f, c); }
-  QGlyphRun run;
-  run.setRawFont (raw);
-  run.setGlyphIndexes (glyphs);
-  run.setPositions (pos);
-  g.p.drawGlyphRun (QPointF (0, 0), run);
+  if (!all) g.p.drawText (x, y, text);   /* glyphs from fallback fonts: Qt places them */
+  else {
+    QList<QPointF> pos;
+    pos.reserve (text.size ());
+    int px = x;
+    for (QChar c : text) { pos << QPointF (px, y); px += x_advance (f, c); }
+    QGlyphRun run;
+    run.setRawFont (raw);
+    run.setGlyphIndexes (glyphs);
+    run.setPositions (pos);
+    g.p.drawGlyphRun (QPointF (0, 0), run);
+  }
+  }
+  if (plain && !dev.isEmpty ()) {
+    if (text_marks ().size () > 4096) text_marks ().clear ();
+    QList<TextMark> &marks = text_marks ()[d];
+    for (int i = 0; i < marks.size (); i++)
+      if (marks[i].x == x && marks[i].y == y && marks[i].text == text) { marks.removeAt (i); break; }
+    if (marks.size () >= 64) marks.removeFirst ();
+    marks.append ({ x, y, text, gc->v.font, gc->v.foreground, dev, img->copy (dev) });
+  }
 }
 
 int XDrawString (Display * a0_, Drawable d, GC gc, int x, int y, _Xconst char *s, int len)
@@ -2197,9 +2798,6 @@ char *XDisplayString (Display *d)
 
 /* ---------- the rest of what Xmu and the Athena widgets call ---------- */
 extern "C" {
-/* our display keeps no event queue (QLength is 0): nothing to peek at */
-int XPeekIfEvent (Display *d, XEvent *ev, Bool (*)(Display *, XEvent *, XPointer), XPointer)
-{ if (ev) memset (ev, 0, sizeof (*ev)); (void) d; return 0; }
 int XSetWindowBorderPixmap (Display * a0_, Window a1_, Pixmap a2_) { MQ_FWD (XSetWindowBorderPixmap, a0_, a0_, a1_, a2_); return 1; }
 int XRecolorCursor (Display * a0_, Cursor a1_, XColor *a2_, XColor *a3_) { MQ_FWD (XRecolorCursor, a0_, a0_, a1_, a2_, a3_); return 1; }
 /* no other clients to kill or to outlive */
