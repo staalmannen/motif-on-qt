@@ -35,12 +35,7 @@ set (MQ_SOURCES
   src/xt_foreign.cpp
   src/xaw_qt.cpp
   src/xpm.cpp
-  src/xim.cpp
-  # XView (a source-level subset of its API, not the Sun ABI) on Qt
-  # widgets; libolgx draws OPEN LOOK chrome with QPainter. It shares the
-  # application (and the headless hooks) with Motif and Athena
-  src/xview/xv_api.cpp
-  src/xview/olgx.cpp)
+  src/xim.cpp)
 
 # XForms: the genuine XForms 1.2.4 library (LGPL), unmodified, on our Xlib.
 # Its sources include "include/forms.h" (our include/forms.h, the header
@@ -70,11 +65,66 @@ set_property (SOURCE ${CMAKE_CURRENT_SOURCE_DIR}/src/xaw/Vendor.c APPEND PROPERT
 list (APPEND MQ_SOURCES ${MQ_XMU_SOURCES} ${MQ_XAW_SOURCES})
 set (MQ_WARNINGS -Wall -Wno-unused-parameter $<$<COMPILE_LANGUAGE:CXX>:-Wno-register> -Wno-misleading-indentation $<$<COMPILE_LANGUAGE:CXX>:-Wno-write-strings> -Wno-deprecated-declarations)
 
+# XView: the genuine XView 3.2p1.4 (Sun's OPEN LOOK toolkit, as kept up by
+# Vincent Cojot's 64-bit fork), unmodified, on our Xlib: libxview, libolgx
+# and the pixrect headers. Its own archive, libmotif-on-qt-xview.a, which
+# -lxview and -lolgx pull in: XView's notifier defines read(), select() and
+# fcntl() (it interposes them, as on SunOS), which no other program may get.
+# It needs Sun RPC (rpc/rpc.h in its public headers): libtirpc.
+option (MQ_BUILD_XVIEW "Build XView (needs libtirpc)" ON)
+if (MQ_BUILD_XVIEW)
+  find_package (PkgConfig QUIET)
+  if (PkgConfig_FOUND)
+    pkg_check_modules (TIRPC QUIET libtirpc)
+  endif ()
+  if (NOT TIRPC_FOUND)
+    message (WARNING "libtirpc not found: XView is not built")
+    set (MQ_BUILD_XVIEW OFF)
+  endif ()
+endif ()
+if (MQ_BUILD_XVIEW)
+  include (src/xview/xview_lists.cmake)   # tools/gen_xview_lists.py
+  # its headers where its install puts them: <xview/...>, <olgx/...>,
+  # <pixrect/...>, <xview_private/...>
+  set (MQ_XVIEW_INCLUDE ${CMAKE_BINARY_DIR}/xview-include)
+  foreach (h ${MQ_XVIEW_HEADERS})
+    string (REPLACE "|" ";" h "${h}")
+    list (GET h 0 from)
+    list (GET h 1 to)
+    get_filename_component (n ${from} NAME)
+    configure_file (${from} ${MQ_XVIEW_INCLUDE}/${to}/${n} COPYONLY)
+  endforeach ()
+  add_library (motif-on-qt-xview STATIC ${MQ_XVIEW_SOURCES} src/xview_compat.c)
+  # the defines of the Linux build (Build-LinuxXView.bash, its config);
+  # gnu89 and -fcommon: K&R C with globals defined in several files
+  target_compile_definitions (motif-on-qt-xview PRIVATE X11R6 NO_CAST_VATOAV _DEFAULT_SOURCE SYSV_WAIT
+    _XV_API_BROKEN_64BIT OS_HAS_LOCALE OS_HAS_MMAP OPTIMIZED OPENWINHOME_DEFAULT="/usr")
+  target_compile_options (motif-on-qt-xview PRIVATE -w -std=gnu89 -fcommon)
+  target_include_directories (motif-on-qt-xview PRIVATE ${MQ_XVIEW_INCLUDE} ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/xview ${TIRPC_INCLUDE_DIRS})
+  # each source finds its directory's private headers ("foo_impl.h")
+  foreach (f ${MQ_XVIEW_SOURCES})
+    get_filename_component (d ${CMAKE_CURRENT_SOURCE_DIR}/${f} DIRECTORY)
+    set_property (SOURCE ${f} APPEND PROPERTY INCLUDE_DIRECTORIES ${d})
+  endforeach ()
+  # all but the notifier's read(): its own declaration clashes with glibc's
+  # under _GNU_SOURCE (which gives the others fd_set's fds_bits)
+  set (MQ_XVIEW_GNU ${MQ_XVIEW_SOURCES})
+  list (FILTER MQ_XVIEW_GNU EXCLUDE REGEX "notify/ndet_read\\.c$")
+  set_property (SOURCE ${MQ_XVIEW_GNU} src/xview_compat.c APPEND PROPERTY COMPILE_DEFINITIONS _GNU_SOURCE)
+  set_target_properties (motif-on-qt-xview PROPERTIES POSITION_INDEPENDENT_CODE ON
+    ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+endif ()
+
 # The library is static: programs resolve every X/Xt/Motif symbol when they
 # are linked, nothing is looked up at run time, and nothing is exported from
 # the finished program (hidden visibility), so the system libX11 that Qt's
 # own X11 support loads never meets these symbols. Qt stays a shared
 # library, as for any Qt program.
+include (GNUInstallDirs)
+# where our Xlib finds bitmap (BDF) fonts: installed, and this source tree
+set_property (SOURCE src/xlib.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+  MQ_BDF_DIRS="${CMAKE_INSTALL_FULL_DATADIR}/motif-on-qt/fonts:${CMAKE_CURRENT_SOURCE_DIR}/src/xview/fonts/bdf/misc")
 add_library (motif-on-qt STATIC ${MQ_SOURCES})
 target_include_directories (motif-on-qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE src)
 target_compile_options (motif-on-qt PRIVATE ${MQ_WARNINGS})
@@ -103,9 +153,11 @@ include (GNUInstallDirs)
 # scripts that pull in the archive and its Qt dependencies, so Makefiles that
 # say -lXm -lXt -lX11 work unchanged with -L<libdir>. pkg-config files for
 # x11, xt and friends point configure scripts at the same place.
-set (MQ_LINK_NAMES Xm Xt X11 Xext Xmu Xmuu Xpm Xaw Xaw7 ICE SM Mrm xview olgx forms)
+set (MQ_LINK_NAMES Xm Xt X11 Xext Xmu Xmuu Xpm Xaw Xaw7 ICE SM Mrm forms)
+set (MQ_XVIEW_LINK_NAMES xview olgx)
 set (MQ_INSTALL_LIBDIR ${CMAKE_INSTALL_FULL_LIBDIR}/motif-on-qt)
 set (MQ_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_FULL_INCLUDEDIR}/motif-on-qt)
+set (MQ_INSTALL_DATADIR ${CMAKE_INSTALL_FULL_DATADIR}/motif-on-qt)
 set (MQ_QT_LIBS "-lQt6Widgets -lQt6Gui -lQt6Core")
 # The C++ runtime the link scripts name for C programs: libstdc++, or
 # LLVM's libc++ where that is the system's (Chimera, the BSDs ...)
@@ -124,7 +176,7 @@ function (mq_link_script file archive qtlibs)
   file (GENERATE OUTPUT ${file} CONTENT
 "/* GNU ld script: Motif on Qt (the X11, Xt and Motif APIs on Qt 6). */
 GROUP ( ${archive} )
-INPUT ( ${qtlibs} ${MQ_CXX_RUNTIME} -lm -ldl )
+INPUT ( ${qtlibs} ${MQ_CXX_RUNTIME} -lm -ldl ${ARGN} )
 ")
 endfunction ()
 function (mq_pc_files dir libdir includedir)
@@ -155,6 +207,12 @@ set (MQ_BUILD_QT "$<TARGET_LINKER_FILE:Qt6::Widgets> $<TARGET_LINKER_FILE:Qt6::G
 foreach (n ${MQ_LINK_NAMES})
   mq_link_script (${CMAKE_BINARY_DIR}/lib/lib${n}.so ${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a "${MQ_BUILD_QT}")
 endforeach ()
+if (MQ_BUILD_XVIEW)
+  foreach (n ${MQ_XVIEW_LINK_NAMES})
+    mq_link_script (${CMAKE_BINARY_DIR}/lib/lib${n}.so "${CMAKE_BINARY_DIR}/lib/libmotif-on-qt-xview.a ${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a"
+      "${MQ_BUILD_QT}" -ltirpc)
+  endforeach ()
+endif ()
 mq_pc_files (${CMAKE_BINARY_DIR}/lib/pkgconfig ${CMAKE_BINARY_DIR}/lib ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # installed: /usr/lib/motif-on-qt/{libmotif-on-qt.a, libXm.so ..., pkgconfig/}
@@ -162,6 +220,12 @@ set (MQ_STAGE ${CMAKE_BINARY_DIR}/install-files)
 foreach (n ${MQ_LINK_NAMES})
   mq_link_script (${MQ_STAGE}/lib${n}.so ${MQ_INSTALL_LIBDIR}/libmotif-on-qt.a "${MQ_QT_LIBS}")
 endforeach ()
+if (MQ_BUILD_XVIEW)
+  foreach (n ${MQ_XVIEW_LINK_NAMES})
+    mq_link_script (${MQ_STAGE}/lib${n}.so "${MQ_INSTALL_LIBDIR}/libmotif-on-qt-xview.a ${MQ_INSTALL_LIBDIR}/libmotif-on-qt.a"
+      "${MQ_QT_LIBS}" -ltirpc)
+  endforeach ()
+endif ()
 mq_pc_files (${MQ_STAGE}/pkgconfig ${MQ_INSTALL_LIBDIR} ${MQ_INSTALL_INCLUDEDIR})
 set (MQ_LIBDIR ${MQ_INSTALL_LIBDIR})
 set (MQ_INCLUDEDIR ${MQ_INSTALL_INCLUDEDIR})
@@ -207,5 +271,15 @@ endforeach ()
 install (DIRECTORY ${MQ_STAGE}/pkgconfig DESTINATION ${MQ_INSTALL_LIBDIR})
 install (FILES ${MQ_STAGE}/pkgconfig/motif-on-qt.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 install (DIRECTORY include/ DESTINATION ${MQ_INSTALL_INCLUDEDIR})
+if (MQ_BUILD_XVIEW)
+  install (TARGETS motif-on-qt-xview ARCHIVE DESTINATION ${MQ_INSTALL_LIBDIR})
+  foreach (n ${MQ_XVIEW_LINK_NAMES})
+    install (FILES ${MQ_STAGE}/lib${n}.so DESTINATION ${MQ_INSTALL_LIBDIR})
+  endforeach ()
+  install (DIRECTORY ${MQ_XVIEW_INCLUDE}/ DESTINATION ${MQ_INSTALL_INCLUDEDIR})
+  # the OPEN LOOK glyph and cursor fonts our Xlib loads for XView
+  install (DIRECTORY src/xview/fonts/bdf/misc/ DESTINATION ${MQ_INSTALL_DATADIR}/fonts FILES_MATCHING PATTERN "*.bdf")
+  install (FILES src/xview/LEGAL_NOTICE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/motif-on-qt RENAME LEGAL_NOTICE.xview)
+endif ()
 install (PROGRAMS ${MQ_STAGE}/motif-on-qt-env DESTINATION ${CMAKE_INSTALL_BINDIR})
 install (FILES README.md LICENSE.LGPL DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/motif-on-qt)
