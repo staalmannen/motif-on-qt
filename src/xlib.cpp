@@ -536,6 +536,28 @@ static QFont fixed_pitch_font ()
   return m;
 }
 
+/* the X core fonts by name: the first installed font made to the same
+ * metrics (Times, Helvetica and Courier are the PostScript fonts; Nimbus,
+ * Liberation and TeX Gyre fonts have their widths), so text takes the room
+ * programs laid out for it */
+static QString metric_family (const QString &xfamily)
+{
+  static const QHash<QString, QStringList> alike = {
+    { "times", { "Nimbus Roman", "Nimbus Roman No9 L", "Liberation Serif", "TeX Gyre Termes", "Tinos", "Times New Roman", "Times" } },
+    { "helvetica", { "Nimbus Sans", "Nimbus Sans L", "Liberation Sans", "TeX Gyre Heros", "Arimo", "Arial", "Helvetica" } },
+    { "courier", { "Nimbus Mono PS", "Nimbus Mono L", "Liberation Mono", "TeX Gyre Cursor", "Cousine", "Courier New", "Courier" } },
+  };
+  static QHash<QString, QString> found;
+  auto it = found.constFind (xfamily);
+  if (it != found.constEnd ()) return it.value ();
+  QString pick;
+  const QStringList installed = QFontDatabase::families ();
+  for (const QString &f : alike.value (xfamily))
+    if (installed.contains (f, Qt::CaseInsensitive)) { pick = f; break; }
+  found.insert (xfamily, pick);
+  return pick;
+}
+
 QFont mq_font_from_xlfd (const QString &name, bool *ok)
 {
   QString n = name.trimmed ();
@@ -557,7 +579,11 @@ QFont mq_font_from_xlfd (const QString &name, bool *ok)
   QStringList parts = n.split ('-');
   if (n.startsWith ('-') && parts.size () >= 8) {
     QString family = parts[2].toLower ();
-    if (family == "courier" || family == "fixed" || family.contains ("mono") || family == "lucidatypewriter" || family == "terminal")
+    QString alike = metric_family (family);
+    if (!alike.isEmpty ()) {
+      f.setFamilies ({ alike });
+      if (family == "courier") { f.setStyleHint (QFont::TypeWriter); f.setFixedPitch (true); }
+    } else if (family == "courier" || family == "fixed" || family.contains ("mono") || family == "lucidatypewriter" || family == "terminal")
       f = fixed_pitch_font ();
     else if (family == "times" || family.contains ("serif") || family == "new century schoolbook" || family == "charter")
       f.setFamilies ({ "Serif", "DejaVu Serif", "Times New Roman" });

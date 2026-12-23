@@ -31,7 +31,8 @@ quit"` (see docs/testing.md).
   and menus (behaviour stays libXaw's)
 - `src/xforms/` the genuine XForms 1.2.4 library (LGPL), unmodified, on our
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
-  there); `src/xconn.cpp` the X connection fd XForms select()s on
+  there); `src/fdesign/` its form designer (installed in our libdir's bin/);
+  `src/xconn.cpp` the X connection fd XForms select()s on
 - `src/xview/` (+ libolgx) a thin XView shim on Qt widgets (source-level
   API subset), in the same archive; `include/xview`, `include/olgx`; app
   via `mq_ensure_app`

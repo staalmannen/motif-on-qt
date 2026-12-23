@@ -97,12 +97,13 @@ if (MQ_BUILD_SHARED)
     LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/motif-on-qt.map LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/shared)
 endif ()
 
+include (GNUInstallDirs)
+
 # Drop-in link names: lib/libXm.so, libXt.so, libX11.so ... are GNU ld
 # scripts that pull in the archive and its Qt dependencies, so Makefiles that
 # say -lXm -lXt -lX11 work unchanged with -L<libdir>. pkg-config files for
 # x11, xt and friends point configure scripts at the same place.
 set (MQ_LINK_NAMES Xm Xt X11 Xext Xmu Xmuu Xpm Xaw Xaw7 ICE SM Mrm xview olgx forms)
-include (GNUInstallDirs)
 set (MQ_INSTALL_LIBDIR ${CMAKE_INSTALL_FULL_LIBDIR}/motif-on-qt)
 set (MQ_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_FULL_INCLUDEDIR}/motif-on-qt)
 set (MQ_QT_LIBS "-lQt6Widgets -lQt6Gui -lQt6Core")
@@ -169,6 +170,28 @@ set (MQ_LIBDIR ${CMAKE_BINARY_DIR}/lib)
 set (MQ_INCLUDEDIR ${CMAKE_CURRENT_SOURCE_DIR}/include)
 configure_file (tools/motif-on-qt-env.in ${CMAKE_BINARY_DIR}/motif-on-qt-env @ONLY
   FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+
+# fdesign, XForms' form designer (unmodified, src/fdesign/): programs' builds
+# run "fdesign -convert x.fd" to turn their forms into C. Installed in our
+# libdir's bin/ (motif-on-qt-env puts it on PATH), apart from a system
+# XForms' fdesign. -fcommon: its sources define globals in several files,
+# as C compilers allowed before GCC 10
+option (MQ_BUILD_FDESIGN "Build XForms' fdesign" ON)
+if (MQ_BUILD_FDESIGN)
+  file (GLOB MQ_FDESIGN_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/fdesign/*.c)
+  add_executable (fdesign ${MQ_FDESIGN_SOURCES})
+  # its generated form headers include "../lib/include/forms.h", XForms'
+  # source tree layout: our header, placed so
+  file (MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/xforms-tree/fdesign)
+  configure_file (include/forms.h ${CMAKE_BINARY_DIR}/xforms-tree/lib/include/forms.h COPYONLY)
+  target_include_directories (fdesign PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/fdesign ${CMAKE_CURRENT_SOURCE_DIR}/src/fdesign/xpm
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/xforms-tree/fdesign)
+  target_compile_options (fdesign PRIVATE -w -fcommon -DHAVE_CONFIG_H)
+  target_link_libraries (fdesign PRIVATE motif-on-qt m)
+  set_target_properties (fdesign PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/bin)
+  install (TARGETS fdesign RUNTIME DESTINATION ${MQ_INSTALL_LIBDIR}/bin)
+  install (FILES src/fdesign/fdesign.man DESTINATION ${CMAKE_INSTALL_MANDIR}/man1 RENAME fdesign-motif-on-qt.1)
+endif ()
 
 # Example and test programs: unmodified Motif sources
 option (MQ_BUILD_EXAMPLES "Build the example Motif programs" ON)

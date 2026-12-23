@@ -123,8 +123,13 @@ Qt.
 | --- | --- |
 | ![](docs/screenshots/xcolmix-xforms.png) | ![](docs/screenshots/xcolmix-qt.png) |
 
-The fixed-width font in the top-right list is heavier and taller than X's
-bitmap Courier; everything else matches.
+XForms' form designer, fdesign, comes along (installed in motif-on-qt's
+libdir, and on PATH under `motif-on-qt-env`): builds that run
+`fdesign -convert x.fd` to generate their form code, such as mancala's,
+work unchanged, with no display needed. The X core font names map to the
+fonts made to the same metrics (Nimbus or Liberation for Times, Helvetica
+and Courier) when they are installed; X's bitmap fonts still have a little
+more line spacing.
 
 ## Input methods
 

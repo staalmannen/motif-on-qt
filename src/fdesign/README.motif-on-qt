@@ -1,0 +1,10 @@
+fdesign, the form designer of XForms 1.2.4 (LGPL 2.1, see
+../xforms/COPYING.LIB), unmodified, built against the XForms library in
+../xforms. Program builds use it to turn .fd form files into C
+("fdesign -convert x.fd", which needs no display); it also runs as the
+interactive designer. It is installed as <libdir>/motif-on-qt/bin/fdesign,
+apart from a system XForms' fdesign, and motif-on-qt-env puts that
+directory first on PATH. Built with -fcommon: its sources define the same
+globals in several files, as C compilers allowed before GCC 10. Its
+generated headers include "../lib/include/forms.h" (XForms' tree layout),
+which the build recreates in the build directory.

@@ -18,9 +18,8 @@ What we add:
 - `../xforms_script.c` - finds objects by label for MOTIFQT_SCRIPT
   (`click Quit`), since XForms objects are not Qt widgets
 
-Left out, as in XForms' own build: `vms_readdir.c`. Not included: the
-flimage and gl libraries, fdesign and fd2ps (they are separate programs
-and libraries in the XForms tree).
+Left out, as in XForms' own build: `vms_readdir.c`. fdesign is in
+../fdesign. Not included: the flimage and gl libraries and fd2ps.
 
 ## Updating
 
