@@ -539,6 +539,7 @@ void XtAppMainLoop (XtAppContext app)
 {
   mq_ensure_app ();
   while (!XtAppGetExitFlag (app)) {
+    MqQtRun r;
     qApp->exec ();
     if (!app) break;
   }
@@ -550,6 +551,7 @@ void XtAppNextEvent (XtAppContext, XEvent *event)
 {
   mq_ensure_app ();
   s_recording = true;
+  MqQtRun r;
   while (s_queue.isEmpty ()) QCoreApplication::processEvents (QEventLoop::WaitForMoreEvents);
   s_recording = false;
   *event = s_queue.takeFirst ();
@@ -568,6 +570,7 @@ Boolean XtDispatchEvent (XEvent *) { return True; }   /* already delivered throu
 
 XtInputMask XtAppPending (XtAppContext)
 {
+  MqQtRun r;
   QCoreApplication::processEvents (QEventLoop::AllEvents, 1);
   return s_queue.isEmpty () ? 0 : XtIMXEvent;
 }
@@ -576,7 +579,10 @@ Boolean XtPending (void) { return XtAppPending (mq_app) != 0; }
 
 void XtAppProcessEvent (XtAppContext, XtInputMask)
 {
-  QCoreApplication::processEvents (QEventLoop::WaitForMoreEvents);
+  {
+    MqQtRun r;
+    QCoreApplication::processEvents (QEventLoop::WaitForMoreEvents);
+  }
   s_queue.clear ();
 }
 

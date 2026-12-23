@@ -85,6 +85,8 @@ if (MQ_BUILD_XVIEW)
 endif ()
 if (MQ_BUILD_XVIEW)
   include (src/xview/xview_lists.cmake)   # tools/gen_xview_lists.py
+  # the notifier's system calls come from src/xview_compat.c
+  list (FILTER MQ_XVIEW_SOURCES EXCLUDE REGEX "notify/linux_select\\.c$")
   # its headers where its install puts them: <xview/...>, <olgx/...>,
   # <pixrect/...>, <xview_private/...>
   set (MQ_XVIEW_INCLUDE ${CMAKE_BINARY_DIR}/xview-include)
@@ -94,6 +96,14 @@ if (MQ_BUILD_XVIEW)
     list (GET h 1 to)
     get_filename_component (n ${from} NAME)
     configure_file (${from} ${MQ_XVIEW_INCLUDE}/${to}/${n} COPYONLY)
+  endforeach ()
+  # the icons and bitmaps programs include (<images/terminal.icon>)
+  foreach (d images bitmaps)
+    file (GLOB pics RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/src/xview/${d} ${CMAKE_CURRENT_SOURCE_DIR}/src/xview/${d}/*)
+    list (FILTER pics EXCLUDE REGEX "Imakefile$")
+    foreach (f ${pics})
+      configure_file (src/xview/${d}/${f} ${MQ_XVIEW_INCLUDE}/${d}/${f} COPYONLY)
+    endforeach ()
   endforeach ()
   add_library (motif-on-qt-xview STATIC ${MQ_XVIEW_SOURCES} src/xview_compat.c)
   # the defines of the Linux build (Build-LinuxXView.bash, its config);
@@ -112,7 +122,12 @@ if (MQ_BUILD_XVIEW)
   # under _GNU_SOURCE (which gives the others fd_set's fds_bits)
   set (MQ_XVIEW_GNU ${MQ_XVIEW_SOURCES})
   list (FILTER MQ_XVIEW_GNU EXCLUDE REGEX "notify/ndet_read\\.c$")
-  set_property (SOURCE ${MQ_XVIEW_GNU} src/xview_compat.c APPEND PROPERTY COMPILE_DEFINITIONS _GNU_SOURCE)
+  set_property (SOURCE ${MQ_XVIEW_GNU} APPEND PROPERTY COMPILE_DEFINITIONS _GNU_SOURCE)
+  # the notifier's read, select and fcntl under other names: the program's
+  # are in src/xview_compat.c, which keeps other threads out of them
+  set_property (SOURCE src/xview/lib/libxview/notify/ndet_read.c APPEND PROPERTY COMPILE_DEFINITIONS read=mq_xv_notifier_read)
+  set_property (SOURCE src/xview/lib/libxview/notify/ndetselect.c APPEND PROPERTY COMPILE_DEFINITIONS select=mq_xv_notifier_select)
+  set_property (SOURCE src/xview/lib/libxview/notify/ndet_fcntl.c APPEND PROPERTY COMPILE_DEFINITIONS fcntl=mq_xv_notifier_fcntl)
   set_target_properties (motif-on-qt-xview PROPERTIES POSITION_INDEPENDENT_CODE ON
     ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 endif ()
