@@ -1009,10 +1009,11 @@ protected:
      * not always say so: a window that opens under the pointer) */
     for (QWidget *top : QApplication::topLevelWidgets ()) {
       if (top == window ()) continue;
-      QList<MqXWindow *> wins = top->findChildren<MqXWindow *> ();
-      if (MqXWindow *t = of (top)) wins.prepend (t);
-      for (MqXWindow *x : wins)
-        if (x->inside) { QEvent leave (QEvent::Leave); x->leaveEvent (&leave); }
+      /* (findChildren<MqXWindow *> needs Q_OBJECT on newer Qt) */
+      QList<QWidget *> wins = top->findChildren<QWidget *> ();
+      wins.prepend (top);
+      for (QWidget *w : wins)
+        if (MqXWindow *x = of (w); x && x->inside) { QEvent leave (QEvent::Leave); x->leaveEvent (&leave); }
     }
     XEvent xe;
     if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
