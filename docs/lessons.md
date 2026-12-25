@@ -242,6 +242,14 @@ Things that cost time once; check here before debugging something similar.
 - Window properties keep their type and format: `XGetWindowProperty`
   reported everything as 8-bit STRING with the length in bytes, which
   broke anything reading back WINDOW, ATOM or CARDINAL lists.
+- FOX sleeps in `select()` on the connection with no timeout, like XForms,
+  and between `XEventsQueued` and that `select()` it repaints, merging
+  exposes with `XCheckWindowEvent`. Every call that runs Qt ends the
+  watch on the connection (xconn.cpp), so one that finds nothing must
+  start it again, as `XPending` does; otherwise the program sleeps for
+  good. Also: a cancel sent just after a watch's `poll()` returned stayed
+  in the cancel pipe and ended the next watch without a wake-up. Both
+  showed only now and then, mostly with tests run in parallel.
 - Xvfb has only 75 dpi bitmap fonts, so real FOX gets a 12-pixel Helvetica
   for its 9 point at 100 dpi request; ours scales to 12.5. A size apart in
   screenshots is that, not a bug.

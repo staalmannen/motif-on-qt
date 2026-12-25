@@ -1987,7 +1987,13 @@ static bool check_event (XEvent *out, const std::function<bool (const XEvent &)>
 {
   if (take_event (out, match)) return true;
   run_qt ();
-  return take_event (out, match);
+  if (take_event (out, match)) return true;
+  /* like XPending: found nothing, so the program may wait next. Running
+   * Qt ended the watch on the connection; FOX looks for events this way
+   * (merging exposes) between XEventsQueued and its select(), which then
+   * slept for good with nothing watching */
+  if (mq_event_queue ().isEmpty ()) mq_connection_idle (true);
+  return false;
 }
 
 /* waits (XIfEvent, XWindowEvent, XMaskEvent) */
