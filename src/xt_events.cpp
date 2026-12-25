@@ -145,8 +145,11 @@ bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe)
     xe->xkey.time = ke->timestamp ();
     xe->xkey.root = DefaultRootWindow (mq_display);
     xe->xkey.same_screen = True;
+    QPoint g = QCursor::pos ();
+    xe->xkey.x_root = g.x ();
+    xe->xkey.y_root = g.y ();
     if (qw) {
-      QPoint p = qw->mapFromGlobal (QCursor::pos ());
+      QPoint p = qw->mapFromGlobal (g);
       xe->xkey.x = p.x ();
       xe->xkey.y = p.y ();
     }
@@ -154,14 +157,24 @@ bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe)
   }
   case QEvent::Enter:
   case QEvent::Leave:
+  {
+    /* the pointer's place on the screen too: FLTK puts its tooltips
+     * there (Fl::event_x_root) */
     xe->xcrossing.type = e->type () == QEvent::Enter ? EnterNotify : LeaveNotify;
+    xe->xcrossing.root = DefaultRootWindow (mq_display);
+    xe->xcrossing.same_screen = True;
+    xe->xcrossing.state = qt_state (QGuiApplication::queryKeyboardModifiers (), QGuiApplication::mouseButtons ());
+    QPoint g = QCursor::pos ();
+    xe->xcrossing.x_root = g.x ();
+    xe->xcrossing.y_root = g.y ();
     if (qw) {
-      QPoint p = qw->mapFromGlobal (QCursor::pos ());
+      QPoint p = qw->mapFromGlobal (g);
       xe->xcrossing.x = p.x ();
       xe->xcrossing.y = p.y ();
     }
     xe->xcrossing.mode = NotifyNormal;
     return true;
+  }
   case MQ_QFocusIn:
   case MQ_QFocusOut:
     xe->xfocus.type = e->type () == MQ_QFocusIn ? FocusIn : FocusOut;

@@ -223,6 +223,10 @@ Things that cost time once; check here before debugging something similar.
 - `XListFonts` with a core-font pattern must list real XLFD names with
   sizes: FLTK picks a size from the list, and an echoed pattern gave it
   the smallest. `core_font_names` generates the usual 75/100 dpi set.
+- Key and crossing events need `x_root`/`y_root` (and crossing events
+  their root, state and same_screen) like button and motion events: FLTK
+  places tooltips at `Fl::event_x_root()`, which an Enter event sets; they
+  showed in the screen's corner.
 - Static C++ objects in the program (FLTK's built-in pixmaps) free X
   resources from their destructors at exit, after function-local static
   tables in our library were destroyed. Those tables are allocated once
