@@ -228,6 +228,24 @@ Things that cost time once; check here before debugging something similar.
   tables in our library were destroyed. Those tables are allocated once
   and never freed (`static T &h = *new T`).
 
+## Lessons from FOX
+
+- Build FOX (and FLTK) static only: a shared libFOX links its own copy of
+  our static library, and the program a second one; two Xlib and Qt
+  states then crash at start.
+- Only `XYBitmap` images are drawn in the GC's foreground and background.
+  A depth-1 `ZPixmap` holds pixel values: FOX writes its icon masks with
+  a GC whose foreground and background are both all ones.
+- QPainter has only some of X's 16 raster operations. FOX greys icons with
+  `XCopyPlane` in `GXandInverted`, then `GXor`; `draw_raster_op` combines
+  the pixels itself for any function but `GXcopy` (and any plane mask).
+- Window properties keep their type and format: `XGetWindowProperty`
+  reported everything as 8-bit STRING with the length in bytes, which
+  broke anything reading back WINDOW, ATOM or CARDINAL lists.
+- Xvfb has only 75 dpi bitmap fonts, so real FOX gets a 12-pixel Helvetica
+  for its 9 point at 100 dpi request; ours scales to 12.5. A size apart in
+  screenshots is that, not a bug.
+
 ## Build and link
 
 - Generated tables: names/types only defined in Motif's private headers

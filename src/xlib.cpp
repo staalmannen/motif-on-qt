@@ -223,6 +223,10 @@ void mq_xlib_init ()
  * ====================================================================== */
 class MqCanvas;
 
+/* a window property as the server keeps it: its type, its format (8, 16
+ * or 32) and its items, 32-bit ones stored as longs as clients see them */
+struct XProp { Atom type = None; int format = 8; QByteArray data; };
+
 struct DrawableRec {
   Widget widget = nullptr;       /* windows that belong to widgets */
   QPointer<QWidget> qw;          /* windows created with XCreateWindow */
@@ -230,7 +234,7 @@ struct DrawableRec {
   int depth = 24;
   bool pixmap = false;
   unsigned long background = 0xd9d9d9;
-  QHash<Atom, QByteArray> props;
+  QHash<Atom, XProp> props;
   XWMHints wm_hints {};          /* as set with XSetWMHints (flags 0: none) */
   XSizeHints normal_hints {};    /* as set with XSetWMNormalHints */
   QHash<Atom, XSizeHints> size_hints;   /* XSetWMSizeHints for other properties (WM_ZOOM_HINTS) */
@@ -1832,7 +1836,34 @@ Status XGetIconSizes (Display *d, Window w, XIconSize **sizes, int *n)
 }
 
 /* colormaps: one TrueColor map for everything */
-Status XSetWMColormapWindows (Display *d, Window w, Window *, int) { MQ_FWD (XSetWMColormapWindows, d, d, w, nullptr, 0); return 1; }
+/* WM_COLORMAP_WINDOWS: a property of WINDOW ids, as Xlib keeps it */
+Status XSetWMColormapWindows (Display *d, Window w, Window *wins, int n)
+{ MQ_FWD (XSetWMColormapWindows, d, d, w, wins, n);
+  Atom a = XInternAtom (d, "WM_COLORMAP_WINDOWS", False);
+  XChangeProperty (d, w, a, XA_WINDOW, 32, PropModeReplace, (unsigned char *) wins, n);
+  return 1;
+}
+Status XGetWMColormapWindows (Display *d, Window w, Window **wins, int *n)
+{ MQ_FWD (XGetWMColormapWindows, d, d, w, wins, n);
+  Atom a = XInternAtom (d, "WM_COLORMAP_WINDOWS", True), type;
+  int format;
+  unsigned long count, after;
+  unsigned char *data = nullptr;
+  *wins = nullptr; *n = 0;
+  if (a == None || XGetWindowProperty (d, w, a, 0, 1000000, False, XA_WINDOW, &type, &format, &count, &after, &data) != Success)
+    return 0;
+  if (type != XA_WINDOW || format != 32 || !data) { if (data) XFree (data); return 0; }
+  *wins = (Window *) data;
+  *n = (int) count;
+  return 1;
+}
+/* a top-level window's geometry or stacking: the window manager would
+ * carry it out, here Qt does (sibling stacking is left to Qt) */
+Status XReconfigureWMWindow (Display *d, Window w, int screen, unsigned int mask, XWindowChanges *c)
+{ MQ_FWD (XReconfigureWMWindow, d, d, w, screen, mask, c);
+  XConfigureWindow (d, w, mask, c);
+  return 1;
+}
 Status XGetStandardColormap (Display *d, Window w, XStandardColormap *map, Atom property)
 { MQ_FWD (XGetStandardColormap, d, d, w, map, property);
   return 0;   /* no standard colormaps are defined (as on most X servers today) */
@@ -1884,11 +1915,15 @@ Status XGetClassHint (Display * a0_, Window w, XClassHint *hint)
 
 int XChangeProperty (Display * a0_, Window w, Atom property, Atom a3_, int format, int mode, _Xconst unsigned char *data, int n)
 { MQ_FWD (XChangeProperty, a0_, a0_, w, property, a3_, format, mode, data, n);
-  int bytes = n * (format == 32 ? sizeof (long) : format / 8);
-  QByteArray &v = drawables ()[w].props[property];
-  if (mode == PropModeReplace) v = QByteArray ((const char *) data, bytes);
-  else if (mode == PropModeAppend) v.append ((const char *) data, bytes);
-  else v.prepend ((const char *) data, bytes);
+  if (format != 8 && format != 16 && format != 32) return 1;   /* BadValue */
+  int bytes = n * (format == 32 ? sizeof (long) : format == 16 ? sizeof (short) : 1);
+  XProp &v = drawables ()[w].props[property];
+  if (mode != PropModeReplace && !v.data.isEmpty () && (v.type != a3_ || v.format != format)) return 1;   /* BadMatch */
+  v.type = a3_;
+  v.format = format;
+  if (mode == PropModeReplace) v.data = QByteArray ((const char *) data, bytes);
+  else if (mode == PropModeAppend) v.data.append ((const char *) data, bytes);
+  else v.data.prepend ((const char *) data, bytes);
   return 1;
 }
 
@@ -1897,14 +1932,23 @@ int XGetWindowProperty (Display * a0_, Window w, Atom property, long a3_, long a
   auto it = drawables ().find (w);
   *actual_type = None; *actual_format = 0; *nitems = 0; *bytes_after = 0; *prop = nullptr;
   if (it == drawables ().end () || !it->props.contains (property)) return Success;
-  QByteArray v = it->props.value (property);
-  *actual_type = XA_STRING;
-  *actual_format = 8;
-  *nitems = v.size ();
-  *prop = (unsigned char *) malloc (v.size () + 1);
-  memcpy (*prop, v.constData (), v.size ());
-  (*prop)[v.size ()] = 0;
-  if (del) it->props.remove (property);
+  const XProp &v = it->props[property];
+  *actual_type = v.type;
+  *actual_format = v.format;
+  int unit = v.format == 32 ? sizeof (long) : v.format == 16 ? sizeof (short) : 1;   /* in memory */
+  long wire = v.format / 8;                                                          /* in the protocol */
+  long total = v.data.size () / unit;
+  /* another type was asked for: only the type, format and length */
+  if (a6_ != AnyPropertyType && a6_ != v.type) { *bytes_after = total * wire; return Success; }
+  long first = a3_ * 4 / wire;                 /* offset and length count 32-bit units */
+  if (a3_ < 0 || first > total) return BadValue;
+  long count = qMin (total - first, qMax (0L, a4_) * 4 / wire);
+  *nitems = count;
+  *bytes_after = (total - first - count) * wire;
+  *prop = (unsigned char *) malloc (count * unit + 1);
+  memcpy (*prop, v.data.constData () + first * unit, count * unit);
+  (*prop)[count * unit] = 0;
+  if (del && *bytes_after == 0) it->props.remove (property);
   return Success;
 }
 
@@ -2512,10 +2556,62 @@ int XDrawText (Display *dpy, Drawable d, GC gc, int x, int y, XTextItem *items, 
   return 1;
 }
 
+/* X's 16 raster operations on 24-bit pixels: QPainter has only some of
+ * them (FOX draws greyed icons with GXandInverted, then GXor) */
+static quint32 raster_op (int f, quint32 s, quint32 d)
+{
+  switch (f) {
+  case GXclear: return 0;
+  case GXand: return s & d;
+  case GXandReverse: return s & ~d;
+  case GXcopy: return s;
+  case GXandInverted: return ~s & d;
+  case GXnoop: return d;
+  case GXxor: return s ^ d;
+  case GXor: return s | d;
+  case GXnor: return ~(s | d);
+  case GXequiv: return ~s ^ d;
+  case GXinvert: return ~d;
+  case GXorReverse: return s | ~d;
+  case GXcopyInverted: return ~s;
+  case GXorInverted: return ~s | d;
+  case GXnand: return ~(s & d);
+  default: return ~0u;   /* GXset */
+  }
+}
+
+/* src (logical size) combined with what is at (dx, dy) by the GC's
+ * function and plane mask, then put there as a plain copy, clipped as
+ * the GC clips */
+static void draw_raster_op (Drawable dst, GC gc, int dx, int dy, const QImage &src)
+{
+  QImage *d = target (dst);
+  if (!d) return;
+  QImage under = logical_copy (*d, dx, dy, src.width (), src.height ()).convertToFormat (QImage::Format_RGB32);
+  QImage s = src.convertToFormat (QImage::Format_RGB32);
+  quint32 planes = gc->v.plane_mask & 0xffffff;
+  for (int y = 0; y < s.height (); y++) {
+    const quint32 *sp = (const quint32 *) s.constScanLine (y);
+    quint32 *up = (quint32 *) under.scanLine (y);
+    for (int x = 0; x < s.width (); x++) {
+      quint32 dv = up[x] & 0xffffff, v = raster_op (gc->v.function, sp[x] & 0xffffff, dv);
+      up[x] = 0xff000000 | (((v & planes) | (dv & ~planes)) & 0xffffff);
+    }
+  }
+  _XGC copy = *gc;
+  copy.v.function = GXcopy;
+  GcPainter g (dst, &copy, true);
+  if (g.ok) g.p.drawImage (dx, dy, under);
+}
+
 int XCopyArea (Display * a0_, Drawable src, Drawable dst, GC gc, int sx, int sy, unsigned int w, unsigned int h, int dx, int dy)
 { MQ_FWD (XCopyArea, a0_, a0_, src, dst, gc, sx, sy, w, h, dx, dy);
   QImage *s = target (src);
   if (!s) return 0;
+  if (gc->v.function != GXcopy || (gc->v.plane_mask & 0xffffff) != 0xffffff) {
+    draw_raster_op (dst, gc, dx, dy, logical_copy (*s, sx, sy, w, h));
+    return 1;
+  }
   QImage piece = device_copy (*s, sx, sy, w, h);   /* QPainter converts between pixel ratios */
   GcPainter g (dst, gc, true);
   if (g.ok) g.p.drawImage (dx, dy, piece);
@@ -2532,6 +2628,10 @@ int XCopyPlane (Display * a0_, Drawable src, Drawable dst, GC gc, int sx, int sy
   for (int y = 0; y < piece.height (); y++)
     for (int x = 0; x < piece.width (); x++)
       out.setPixelColor (x, y, (piece.pixel (x, y) & 0xffffff) ? fg : bg);
+  if (gc->v.function != GXcopy || (gc->v.plane_mask & 0xffffff) != 0xffffff) {
+    draw_raster_op (dst, gc, dx, dy, out);
+    return 1;
+  }
   GcPainter g (dst, gc, true);
   if (g.ok) g.p.drawImage (dx, dy, out);
   return 1;
@@ -2765,13 +2865,15 @@ int XPutImage (Display * a0_, Drawable d, GC gc, XImage *im, int sx, int sy, int
     init_image_funcs (im);
   }
   QImage img (w, h, QImage::Format_RGB32);
-  /* a bitmap is drawn in the GC's foreground (1) and background (0) */
-  bool bitmap = im->depth == 1 || im->format == XYBitmap;
+  /* an XYBitmap is drawn in the GC's foreground (1) and background (0);
+   * other formats are pixel values, a depth-1 one too (FOX's icon masks:
+   * its GC has foreground and background both all ones) */
+  bool bitmap = im->format == XYBitmap, mono = !bitmap && im->depth == 1;
   QRgb fg = gc ? mq_color (gc->v.foreground).rgb () : 0xff000000, bg = gc ? mq_color (gc->v.background).rgb () : 0xffffffff;
   for (unsigned y = 0; y < h; y++)
     for (unsigned x = 0; x < w; x++) {
       unsigned long p = XGetPixel (im, sx + x, sy + y);
-      img.setPixel (x, y, bitmap ? (p ? fg : bg) : 0xff000000 | p);
+      img.setPixel (x, y, bitmap ? (p ? fg : bg) : mono ? (p ? 0xffffffff : 0xff000000) : 0xff000000 | p);
     }
   GcPainter g (d, gc, true);
   if (g.ok) g.p.drawImage (dx, dy, img);

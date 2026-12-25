@@ -86,6 +86,42 @@ int main (void)
   CHECK (pixel (buf, 80, 80) == 0xff0000);
   CHECK (pixel (buf, 81, 81) == 0xffffff);
 
+  /* a depth-1 ZPixmap image holds pixel values, whatever the GC's colours
+   * (FOX's icon masks: foreground and background both all ones) */
+  Pixmap mask = XCreatePixmap (dpy, root, 8, 1, 1);
+  GC mgc = XCreateGC (dpy, mask, 0, NULL);
+  XSetForeground (dpy, mgc, 0xffffffff);
+  XSetBackground (dpy, mgc, 0xffffffff);
+  XImage *bits = XCreateImage (dpy, DefaultVisual (dpy, 0), 1, ZPixmap, 0, NULL, 8, 1, 32, 0);
+  bits->data = calloc (1, bits->bytes_per_line);
+  for (int x = 0; x < 8; x++) XPutPixel (bits, x, 0, x < 4);
+  XPutImage (dpy, mask, mgc, bits, 0, 0, 0, 0, 8, 1);
+  CHECK (pixel (mask, 1, 0) != 0 && pixel (mask, 6, 0) == 0);
+
+  /* FOX's greyed icon: GXandInverted clears the mask's shape to black,
+   * GXor then paints it in the foreground; the rest is left alone */
+  XSetForeground (dpy, gc, 0x808080);
+  XFillRectangle (dpy, buf, gc, 0, 90, 8, 1);
+  XGCValues gv;
+  gv.foreground = 0xffffffff; gv.background = 0; gv.function = GXandInverted;
+  XChangeGC (dpy, gc, GCForeground | GCBackground | GCFunction, &gv);
+  XCopyPlane (dpy, mask, buf, gc, 0, 0, 8, 1, 0, 90, 1);
+  CHECK (pixel (buf, 1, 90) == 0x000000 && pixel (buf, 6, 90) == 0x808080);
+  gv.foreground = 0x00ff00; gv.function = GXor;
+  XChangeGC (dpy, gc, GCForeground | GCFunction, &gv);
+  XCopyPlane (dpy, mask, buf, gc, 0, 0, 8, 1, 0, 90, 1);
+  CHECK (pixel (buf, 1, 90) == 0x00ff00 && pixel (buf, 6, 90) == 0x808080);
+  gv.function = GXcopy;
+  XChangeGC (dpy, gc, GCFunction, &gv);
+
+  /* WM_COLORMAP_WINDOWS round trip */
+  Window top = XCreateSimpleWindow (dpy, root, 0, 0, 50, 50, 0, 0, 0);
+  Window cw[2] = { top, root }, *got = NULL;
+  int ncw = 0;
+  XSetWMColormapWindows (dpy, top, cw, 2);
+  CHECK (XGetWMColormapWindows (dpy, top, &got, &ncw) && ncw == 2 && got[0] == top && got[1] == root);
+  XFree (got);
+
   /* core font names by pattern, as FLTK lists sizes */
   int n = 0;
   char **names = XListFonts (dpy, "-*-helvetica-medium-r-normal--*", 200, &n);
