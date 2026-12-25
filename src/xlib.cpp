@@ -41,12 +41,18 @@ static Depth s_depths[2];
 static GC s_default_gc;
 Screen *mq_screen_ptr = &s_screen;
 
+static void *real_dlopen (const char *file, int mode)
+{
+  static auto real = (void *(*) (const char *, int)) dlsym (RTLD_NEXT, "dlopen");
+  return real ? real (file, mode) : nullptr;
+}
+
 void *mq_real_symbol (const char *name)
 {
   void *p = dlsym (RTLD_NEXT, name);
   if (!p) {
     /* not loaded: open the system libX11 privately */
-    static void *x11 = dlopen ("libX11.so.6", RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD);
+    static void *x11 = real_dlopen ("libX11.so.6", RTLD_LAZY | RTLD_LOCAL | RTLD_NOLOAD);
     if (x11) p = dlsym (x11, name);
   }
   return p;
@@ -106,6 +112,32 @@ static bool foreign_caller (void *addr)
   CallerQuery q { reinterpret_cast<uintptr_t> (addr), reinterpret_cast<uintptr_t> (&find_caller) };
   dl_iterate_phdr (find_caller, &q);
   return q.result == 1;
+}
+
+/* Programs that load X client libraries at run time (FLTK 1.3 opens
+ * libXrandr whenever dlopen exists, and its file chooser GTK) would hand
+ * them our Display, which is no X connection: the system's libXrandr
+ * crashes in libX11's _XFlush. For the program and libraries built on Motif
+ * on Qt those libraries are not there, as on a system without them; Qt and
+ * the other foreign objects get the real dlopen. */
+static bool x_client_library (const char *file)
+{
+  const char *base = strrchr (file, '/');
+  base = base ? base + 1 : file;
+  static const char *const names[] = {
+    "libX11.so", "libX11-xcb.so", "libXext.so", "libXrandr.so", "libXinerama.so", "libXft.so", "libXrender.so",
+    "libXcursor.so", "libXfixes.so", "libXi.so", "libXdbe.so", "libXss.so", "libXxf86vm.so", "libXcomposite.so",
+    "libXdamage.so", "libXmu.so", "libXt.so", "libXm.so", "libgtk-x11-2.0.so", "libgdk-x11-2.0.so", "libgtk-3.so",
+    "libgdk-3.so", "libgtk-4.so" };
+  for (const char *n : names)
+    if (!strncmp (base, n, strlen (n))) return true;
+  return false;
+}
+extern "C" void *dlopen (const char *file, int mode) __THROWNL
+{
+  if (file && !(mode & RTLD_NOLOAD) && x_client_library (file) && !foreign_caller (__builtin_return_address (0)))
+    return nullptr;
+  return real_dlopen (file, mode);
 }
 
 struct _XGC {
@@ -179,6 +211,10 @@ void mq_xlib_init ()
   s_default_gc->v.background = 0xffffff;
   s_default_gc->v.line_width = 0;
   s_default_gc->v.plane_mask = ~0UL;
+  s_default_gc->v.graphics_exposures = True;
+  s_default_gc->v.arc_mode = ArcPieSlice;
+  s_default_gc->v.cap_style = CapButt;
+  s_default_gc->v.dashes = 4;
   s_screen.default_gc = s_default_gc;
 }
 
@@ -187,6 +223,10 @@ void mq_xlib_init ()
  * ====================================================================== */
 class MqCanvas;
 
+/* a window property as the server keeps it: its type, its format (8, 16
+ * or 32) and its items, 32-bit ones stored as longs as clients see them */
+struct XProp { Atom type = None; int format = 8; QByteArray data; };
+
 struct DrawableRec {
   Widget widget = nullptr;       /* windows that belong to widgets */
   QPointer<QWidget> qw;          /* windows created with XCreateWindow */
@@ -194,7 +234,7 @@ struct DrawableRec {
   int depth = 24;
   bool pixmap = false;
   unsigned long background = 0xd9d9d9;
-  QHash<Atom, QByteArray> props;
+  QHash<Atom, XProp> props;
   XWMHints wm_hints {};          /* as set with XSetWMHints (flags 0: none) */
   XSizeHints normal_hints {};    /* as set with XSetWMNormalHints */
   QHash<Atom, XSizeHints> size_hints;   /* XSetWMSizeHints for other properties (WM_ZOOM_HINTS) */
@@ -206,7 +246,7 @@ struct DrawableRec {
 
 static QHash<XID, DrawableRec> &drawables ()
 {
-  static QHash<XID, DrawableRec> h;
+  static QHash<XID, DrawableRec> &h = *new QHash<XID, DrawableRec>;   /* outlives the program's static objects */
   return h;
 }
 
@@ -543,7 +583,7 @@ static bool parse_color (const char *spec, QColor *out)
  * ====================================================================== */
 static QHash<Font, QFont> &fonts ()
 {
-  static QHash<Font, QFont> h;
+  static QHash<Font, QFont> &h = *new QHash<Font, QFont>;   /* outlives the program's static objects */
   return h;
 }
 
@@ -551,7 +591,7 @@ static QHash<Font, QFont> &fonts ()
  * their bitmaps; fonts () holds a stand-in of their size for Qt text */
 static QHash<Font, MqBdfFont *> &bdf_fonts ()
 {
-  static QHash<Font, MqBdfFont *> h;
+  static QHash<Font, MqBdfFont *> &h = *new QHash<Font, MqBdfFont *>;   /* outlives the program's static objects */
   return h;
 }
 
@@ -604,7 +644,7 @@ static QString metric_family (const QString &xfamily)
     { "helvetica", { "Nimbus Sans", "Nimbus Sans L", "Liberation Sans", "TeX Gyre Heros", "Arimo", "Arial", "Helvetica" } },
     { "courier", { "Nimbus Mono PS", "Nimbus Mono L", "Liberation Mono", "TeX Gyre Cursor", "Cousine", "Courier New", "Courier" } },
   };
-  static QHash<QString, QString> found;
+  static QHash<QString, QString> &found = *new QHash<QString, QString>;   /* outlives the program's static objects */
   auto it = found.constFind (xfamily);
   if (it != found.constEnd ()) return it.value ();
   QString pick;
@@ -680,7 +720,7 @@ QFont mq_font_from_xlfd (const QString &name, bool *ok)
  * rounded per glyph, and text is drawn glyph by glyph at those positions. */
 static int x_advance (const QFont &f, QChar c)
 {
-  static QHash<QString, QHash<ushort, int>> cache;
+  static QHash<QString, QHash<ushort, int>> &cache = *new QHash<QString, QHash<ushort, int>>;   /* outlives the program's static objects */
   QHash<ushort, int> &h = cache[f.key ()];
   auto it = h.constFind (c.unicode ());
   if (it != h.constEnd ()) return it.value ();
@@ -756,7 +796,7 @@ QFont mq_font_for (Font fid)
  * ====================================================================== */
 static QHash<QByteArray, KeySym> &keysym_names ()
 {
-  static QHash<QByteArray, KeySym> h;
+  static QHash<QByteArray, KeySym> &h = *new QHash<QByteArray, KeySym>;   /* outlives the program's static objects */
   if (h.isEmpty ()) {
 #define KS(n, v) h.insert (n, v);
 #include "generated/keysyms.inc"
@@ -844,7 +884,7 @@ int (*XSynchronize (Display *, Bool)) (Display *) { return nullptr; }
  * after function after: it is kept for the program to read back */
 int (*XSetAfterFunction (Display *d, int (*fn) (Display *))) (Display *)
 {
-  static QHash<Display *, int (*) (Display *)> after;
+  static QHash<Display *, int (*) (Display *)> &after = *new QHash<Display *, int (*) (Display *)>;   /* outlives the program's static objects */
   if (!d) return nullptr;
   int (*old) (Display *) = after.value (d);
   after[d] = fn;
@@ -892,7 +932,7 @@ Status XMatchVisualInfo (Display * a0_, int a1_, int depth, int c_class, XVisual
 /* ---------- atoms ---------- */
 static QHash<QByteArray, Atom> &atoms ()
 {
-  static QHash<QByteArray, Atom> h;
+  static QHash<QByteArray, Atom> &h = *new QHash<QByteArray, Atom>;   /* outlives the program's static objects */
   if (h.isEmpty ()) {
     static const char *predefined[] = { nullptr, "PRIMARY", "SECONDARY", "ARC", "ATOM", "BITMAP", "CARDINAL", "COLORMAP",
       "CURSOR", "CUT_BUFFER0", "CUT_BUFFER1", "CUT_BUFFER2", "CUT_BUFFER3", "CUT_BUFFER4", "CUT_BUFFER5", "CUT_BUFFER6",
@@ -1645,7 +1685,7 @@ XWMHints *XAllocWMHints (void) { return (XWMHints *) calloc (1, sizeof (XWMHints
 XClassHint *XAllocClassHint (void) { return (XClassHint *) calloc (1, sizeof (XClassHint)); }
 static QHash<Window, QPair<QByteArray, QByteArray>> &class_hints ()
 {
-  static QHash<Window, QPair<QByteArray, QByteArray>> h;
+  static QHash<Window, QPair<QByteArray, QByteArray>> &h = *new QHash<Window, QPair<QByteArray, QByteArray>>;   /* outlives the program's static objects */
   return h;
 }
 
@@ -1773,7 +1813,7 @@ int XSetStandardProperties (Display *d, Window w, _Xconst char *name, _Xconst ch
  * unless a program sets them) */
 static QHash<Window, QList<XIconSize>> &icon_sizes ()
 {
-  static QHash<Window, QList<XIconSize>> h;
+  static QHash<Window, QList<XIconSize>> &h = *new QHash<Window, QList<XIconSize>>;   /* outlives the program's static objects */
   return h;
 }
 int XSetIconSizes (Display *d, Window w, XIconSize *sizes, int n)
@@ -1796,7 +1836,34 @@ Status XGetIconSizes (Display *d, Window w, XIconSize **sizes, int *n)
 }
 
 /* colormaps: one TrueColor map for everything */
-Status XSetWMColormapWindows (Display *d, Window w, Window *, int) { MQ_FWD (XSetWMColormapWindows, d, d, w, nullptr, 0); return 1; }
+/* WM_COLORMAP_WINDOWS: a property of WINDOW ids, as Xlib keeps it */
+Status XSetWMColormapWindows (Display *d, Window w, Window *wins, int n)
+{ MQ_FWD (XSetWMColormapWindows, d, d, w, wins, n);
+  Atom a = XInternAtom (d, "WM_COLORMAP_WINDOWS", False);
+  XChangeProperty (d, w, a, XA_WINDOW, 32, PropModeReplace, (unsigned char *) wins, n);
+  return 1;
+}
+Status XGetWMColormapWindows (Display *d, Window w, Window **wins, int *n)
+{ MQ_FWD (XGetWMColormapWindows, d, d, w, wins, n);
+  Atom a = XInternAtom (d, "WM_COLORMAP_WINDOWS", True), type;
+  int format;
+  unsigned long count, after;
+  unsigned char *data = nullptr;
+  *wins = nullptr; *n = 0;
+  if (a == None || XGetWindowProperty (d, w, a, 0, 1000000, False, XA_WINDOW, &type, &format, &count, &after, &data) != Success)
+    return 0;
+  if (type != XA_WINDOW || format != 32 || !data) { if (data) XFree (data); return 0; }
+  *wins = (Window *) data;
+  *n = (int) count;
+  return 1;
+}
+/* a top-level window's geometry or stacking: the window manager would
+ * carry it out, here Qt does (sibling stacking is left to Qt) */
+Status XReconfigureWMWindow (Display *d, Window w, int screen, unsigned int mask, XWindowChanges *c)
+{ MQ_FWD (XReconfigureWMWindow, d, d, w, screen, mask, c);
+  XConfigureWindow (d, w, mask, c);
+  return 1;
+}
 Status XGetStandardColormap (Display *d, Window w, XStandardColormap *map, Atom property)
 { MQ_FWD (XGetStandardColormap, d, d, w, map, property);
   return 0;   /* no standard colormaps are defined (as on most X servers today) */
@@ -1848,11 +1915,15 @@ Status XGetClassHint (Display * a0_, Window w, XClassHint *hint)
 
 int XChangeProperty (Display * a0_, Window w, Atom property, Atom a3_, int format, int mode, _Xconst unsigned char *data, int n)
 { MQ_FWD (XChangeProperty, a0_, a0_, w, property, a3_, format, mode, data, n);
-  int bytes = n * (format == 32 ? sizeof (long) : format / 8);
-  QByteArray &v = drawables ()[w].props[property];
-  if (mode == PropModeReplace) v = QByteArray ((const char *) data, bytes);
-  else if (mode == PropModeAppend) v.append ((const char *) data, bytes);
-  else v.prepend ((const char *) data, bytes);
+  if (format != 8 && format != 16 && format != 32) return 1;   /* BadValue */
+  int bytes = n * (format == 32 ? sizeof (long) : format == 16 ? sizeof (short) : 1);
+  XProp &v = drawables ()[w].props[property];
+  if (mode != PropModeReplace && !v.data.isEmpty () && (v.type != a3_ || v.format != format)) return 1;   /* BadMatch */
+  v.type = a3_;
+  v.format = format;
+  if (mode == PropModeReplace) v.data = QByteArray ((const char *) data, bytes);
+  else if (mode == PropModeAppend) v.data.append ((const char *) data, bytes);
+  else v.data.prepend ((const char *) data, bytes);
   return 1;
 }
 
@@ -1861,14 +1932,23 @@ int XGetWindowProperty (Display * a0_, Window w, Atom property, long a3_, long a
   auto it = drawables ().find (w);
   *actual_type = None; *actual_format = 0; *nitems = 0; *bytes_after = 0; *prop = nullptr;
   if (it == drawables ().end () || !it->props.contains (property)) return Success;
-  QByteArray v = it->props.value (property);
-  *actual_type = XA_STRING;
-  *actual_format = 8;
-  *nitems = v.size ();
-  *prop = (unsigned char *) malloc (v.size () + 1);
-  memcpy (*prop, v.constData (), v.size ());
-  (*prop)[v.size ()] = 0;
-  if (del) it->props.remove (property);
+  const XProp &v = it->props[property];
+  *actual_type = v.type;
+  *actual_format = v.format;
+  int unit = v.format == 32 ? sizeof (long) : v.format == 16 ? sizeof (short) : 1;   /* in memory */
+  long wire = v.format / 8;                                                          /* in the protocol */
+  long total = v.data.size () / unit;
+  /* another type was asked for: only the type, format and length */
+  if (a6_ != AnyPropertyType && a6_ != v.type) { *bytes_after = total * wire; return Success; }
+  long first = a3_ * 4 / wire;                 /* offset and length count 32-bit units */
+  if (a3_ < 0 || first > total) return BadValue;
+  long count = qMin (total - first, qMax (0L, a4_) * 4 / wire);
+  *nitems = count;
+  *bytes_after = (total - first - count) * wire;
+  *prop = (unsigned char *) malloc (count * unit + 1);
+  memcpy (*prop, v.data.constData () + first * unit, count * unit);
+  (*prop)[count * unit] = 0;
+  if (del && *bytes_after == 0) it->props.remove (property);
   return Success;
 }
 
@@ -1935,6 +2015,11 @@ int XPending (Display * a0_)
   int n = mq_event_queue ().size ();
   if (!n) mq_connection_idle (true);
   return n;
+}
+/* QLength() as a function: what is queued already */
+int XQLength (Display * a0_)
+{ MQ_FWD (XQLength, a0_, a0_);
+  return mq_event_queue ().size ();
 }
 int XEventsQueued (Display * a0_, int mode)
 { MQ_FWD (XEventsQueued, a0_, a0_, mode);
@@ -2156,6 +2241,11 @@ GC XCreateGC (Display * a0_, Drawable a1_, unsigned long mask, XGCValues *values
   gc->v.foreground = 0;
   gc->v.background = 1;
   gc->v.graphics_exposures = True;
+  /* the protocol's defaults that are not zero: whole pie slices (FLTK's
+   * round boxes are pies of 45 and 90 degrees), butt caps, dashes 4 4 */
+  gc->v.arc_mode = ArcPieSlice;
+  gc->v.cap_style = CapButt;
+  gc->v.dashes = 4;
   gc_apply (gc, mask, values);
   return gc;
 }
@@ -2346,7 +2436,7 @@ int XFillPolygon (Display * a0_, Drawable d, GC gc, XPoint *pts, int n, int a5_,
 struct TextMark { int x, y; QString text; Font font; unsigned long fg; QRect rect; QImage after; };
 static QHash<Drawable, QList<TextMark>> &text_marks ()
 {
-  static QHash<Drawable, QList<TextMark>> h;
+  static QHash<Drawable, QList<TextMark>> &h = *new QHash<Drawable, QList<TextMark>>;   /* outlives the program's static objects */
   return h;
 }
 
@@ -2436,6 +2526,25 @@ int XDrawString16 (Display * a0_, Drawable d, GC gc, int x, int y, _Xconst XChar
   return 1;
 }
 
+int XDrawImageString16 (Display * a0_, Drawable d, GC gc, int x, int y, _Xconst XChar2b *s, int len)
+{ MQ_FWD (XDrawImageString16, a0_, a0_, d, gc, x, y, s, len);
+  QString t;
+  for (int i = 0; i < len; i++) t += QChar ((s[i].byte1 << 8) | s[i].byte2);
+  draw_text (d, gc, x, y, t, true);
+  return 1;
+}
+
+int XDrawText16 (Display *dpy, Drawable d, GC gc, int x, int y, XTextItem16 *items, int n)
+{ MQ_FWD (XDrawText16, dpy, dpy, d, gc, x, y, items, n);
+  for (int i = 0; i < n; i++) {
+    x += items[i].delta;
+    if (items[i].font != None) XSetFont (dpy, gc, items[i].font);
+    XDrawString16 (dpy, d, gc, x, y, items[i].chars, items[i].nchars);
+    x += XTextWidth16 (XQueryFont (dpy, gc->v.font), items[i].chars, items[i].nchars);
+  }
+  return 1;
+}
+
 int XDrawText (Display *dpy, Drawable d, GC gc, int x, int y, XTextItem *items, int n)
 { MQ_FWD (XDrawText, dpy, dpy, d, gc, x, y, items, n);
   for (int i = 0; i < n; i++) {
@@ -2447,10 +2556,62 @@ int XDrawText (Display *dpy, Drawable d, GC gc, int x, int y, XTextItem *items, 
   return 1;
 }
 
+/* X's 16 raster operations on 24-bit pixels: QPainter has only some of
+ * them (FOX draws greyed icons with GXandInverted, then GXor) */
+static quint32 raster_op (int f, quint32 s, quint32 d)
+{
+  switch (f) {
+  case GXclear: return 0;
+  case GXand: return s & d;
+  case GXandReverse: return s & ~d;
+  case GXcopy: return s;
+  case GXandInverted: return ~s & d;
+  case GXnoop: return d;
+  case GXxor: return s ^ d;
+  case GXor: return s | d;
+  case GXnor: return ~(s | d);
+  case GXequiv: return ~s ^ d;
+  case GXinvert: return ~d;
+  case GXorReverse: return s | ~d;
+  case GXcopyInverted: return ~s;
+  case GXorInverted: return ~s | d;
+  case GXnand: return ~(s & d);
+  default: return ~0u;   /* GXset */
+  }
+}
+
+/* src (logical size) combined with what is at (dx, dy) by the GC's
+ * function and plane mask, then put there as a plain copy, clipped as
+ * the GC clips */
+static void draw_raster_op (Drawable dst, GC gc, int dx, int dy, const QImage &src)
+{
+  QImage *d = target (dst);
+  if (!d) return;
+  QImage under = logical_copy (*d, dx, dy, src.width (), src.height ()).convertToFormat (QImage::Format_RGB32);
+  QImage s = src.convertToFormat (QImage::Format_RGB32);
+  quint32 planes = gc->v.plane_mask & 0xffffff;
+  for (int y = 0; y < s.height (); y++) {
+    const quint32 *sp = (const quint32 *) s.constScanLine (y);
+    quint32 *up = (quint32 *) under.scanLine (y);
+    for (int x = 0; x < s.width (); x++) {
+      quint32 dv = up[x] & 0xffffff, v = raster_op (gc->v.function, sp[x] & 0xffffff, dv);
+      up[x] = 0xff000000 | (((v & planes) | (dv & ~planes)) & 0xffffff);
+    }
+  }
+  _XGC copy = *gc;
+  copy.v.function = GXcopy;
+  GcPainter g (dst, &copy, true);
+  if (g.ok) g.p.drawImage (dx, dy, under);
+}
+
 int XCopyArea (Display * a0_, Drawable src, Drawable dst, GC gc, int sx, int sy, unsigned int w, unsigned int h, int dx, int dy)
 { MQ_FWD (XCopyArea, a0_, a0_, src, dst, gc, sx, sy, w, h, dx, dy);
   QImage *s = target (src);
   if (!s) return 0;
+  if (gc->v.function != GXcopy || (gc->v.plane_mask & 0xffffff) != 0xffffff) {
+    draw_raster_op (dst, gc, dx, dy, logical_copy (*s, sx, sy, w, h));
+    return 1;
+  }
   QImage piece = device_copy (*s, sx, sy, w, h);   /* QPainter converts between pixel ratios */
   GcPainter g (dst, gc, true);
   if (g.ok) g.p.drawImage (dx, dy, piece);
@@ -2467,6 +2628,10 @@ int XCopyPlane (Display * a0_, Drawable src, Drawable dst, GC gc, int sx, int sy
   for (int y = 0; y < piece.height (); y++)
     for (int x = 0; x < piece.width (); x++)
       out.setPixelColor (x, y, (piece.pixel (x, y) & 0xffffff) ? fg : bg);
+  if (gc->v.function != GXcopy || (gc->v.plane_mask & 0xffffff) != 0xffffff) {
+    draw_raster_op (dst, gc, dx, dy, out);
+    return 1;
+  }
   GcPainter g (dst, gc, true);
   if (g.ok) g.p.drawImage (dx, dy, out);
   return 1;
@@ -2673,16 +2838,42 @@ XImage *XGetImage (Display * a0_, Drawable d, int x, int y, unsigned int w, unsi
   return make_ximage (w, h, data);
 }
 
+/* an area read into the program's own image at (dx, dy) */
+XImage *XGetSubImage (Display *dpy, Drawable d, int x, int y, unsigned int w, unsigned int h, unsigned long planes,
+                      int format, XImage *dest, int dx, int dy)
+{ MQ_FWD (XGetSubImage, dpy, dpy, d, x, y, w, h, planes, format, dest, dx, dy);
+  QImage *s = target (d);
+  if (!s || !dest) return nullptr;
+  if (!dest->f.put_pixel) {
+    if (!dest->bytes_per_line) dest->bytes_per_line = bytes_per_line_for (dest);
+    init_image_funcs (dest);
+  }
+  QImage part = logical_copy (*s, x, y, w, h).convertToFormat (QImage::Format_RGB32);
+  for (unsigned r = 0; r < h && dy + (int) r < dest->height; r++)
+    for (unsigned c = 0; c < w && dx + (int) c < dest->width; c++)
+      XPutPixel (dest, dx + c, dy + r, part.pixel (c, r) & 0xffffff);
+  return dest;
+}
+
 int XPutImage (Display * a0_, Drawable d, GC gc, XImage *im, int sx, int sy, int dx, int dy, unsigned int w, unsigned int h)
 { MQ_FWD (XPutImage, a0_, a0_, d, gc, im, sx, sy, dx, dy, w, h);
+  if (!im || !im->data) return 0;
+  /* a struct the program filled in itself, without XInitImage (FLTK's):
+   * Xlib sends its bytes as they are; we read them through the functions */
+  if (!im->f.get_pixel) {
+    if (!im->bytes_per_line) im->bytes_per_line = bytes_per_line_for (im);
+    init_image_funcs (im);
+  }
   QImage img (w, h, QImage::Format_RGB32);
-  /* a bitmap is drawn in the GC's foreground (1) and background (0) */
-  bool bitmap = im->depth == 1 || im->format == XYBitmap;
+  /* an XYBitmap is drawn in the GC's foreground (1) and background (0);
+   * other formats are pixel values, a depth-1 one too (FOX's icon masks:
+   * its GC has foreground and background both all ones) */
+  bool bitmap = im->format == XYBitmap, mono = !bitmap && im->depth == 1;
   QRgb fg = gc ? mq_color (gc->v.foreground).rgb () : 0xff000000, bg = gc ? mq_color (gc->v.background).rgb () : 0xffffffff;
   for (unsigned y = 0; y < h; y++)
     for (unsigned x = 0; x < w; x++) {
       unsigned long p = XGetPixel (im, sx + x, sy + y);
-      img.setPixel (x, y, bitmap ? (p ? fg : bg) : 0xff000000 | p);
+      img.setPixel (x, y, bitmap ? (p ? fg : bg) : mono ? (p ? 0xffffffff : 0xff000000) : 0xff000000 | p);
     }
   GcPainter g (d, gc, true);
   if (g.ok) g.p.drawImage (dx, dy, img);
@@ -2738,10 +2929,10 @@ int XTextWidth16 (XFontStruct *fs, _Xconst XChar2b *s, int len)
   return x_text_width (mq_font_for (fs ? fs->fid : 0), t);
 }
 
-int XTextExtents (XFontStruct *fs, _Xconst char *s, int len, int *dir, int *ascent, int *descent, XCharStruct *overall)
+static int text_extents (XFontStruct *fs, const QString &t, int *dir, int *ascent, int *descent, XCharStruct *overall)
 {
   if (MqBdfFont *bf = fs ? bdf_for (fs->fid) : nullptr) {
-    QVector<uint> c = char_codes (QString::fromLatin1 (s, len));
+    QVector<uint> c = char_codes (t);
     XCharStruct o;
     mq_bdf_extents (bf, c.constData (), c.size (), &o);
     if (dir) *dir = FontLeftToRight;
@@ -2751,7 +2942,6 @@ int XTextExtents (XFontStruct *fs, _Xconst char *s, int len, int *dir, int *asce
     return 1;
   }
   QFontMetrics fm (mq_font_for (fs ? fs->fid : 0));
-  QString t = QString::fromLatin1 (s, len);
   QRect br = fm.boundingRect (t);
   if (dir) *dir = FontLeftToRight;
   if (ascent) *ascent = fm.ascent ();
@@ -2766,6 +2956,91 @@ int XTextExtents (XFontStruct *fs, _Xconst char *s, int len, int *dir, int *asce
   return 1;
 }
 
+int XTextExtents (XFontStruct *fs, _Xconst char *s, int len, int *dir, int *ascent, int *descent, XCharStruct *overall)
+{
+  return text_extents (fs, QString::fromLatin1 (s, len), dir, ascent, descent, overall);
+}
+
+/* the server's answer for a font by id: the same metrics */
+int XQueryTextExtents (Display *dpy, XID font, _Xconst char *s, int len, int *dir, int *ascent, int *descent, XCharStruct *overall)
+{ MQ_FWD (XQueryTextExtents, dpy, dpy, font, s, len, dir, ascent, descent, overall);
+  XFontStruct fs = {};
+  fs.fid = font;
+  return text_extents (&fs, QString::fromLatin1 (s, len), dir, ascent, descent, overall);
+}
+int XQueryTextExtents16 (Display *dpy, XID font, _Xconst XChar2b *s, int len, int *dir, int *ascent, int *descent, XCharStruct *overall)
+{ MQ_FWD (XQueryTextExtents16, dpy, dpy, font, s, len, dir, ascent, descent, overall);
+  XFontStruct fs = {};
+  fs.fid = font;
+  QString t;
+  for (int i = 0; i < len; i++) t += QChar ((s[i].byte1 << 8) | s[i].byte2);
+  return text_extents (&fs, t, dir, ascent, descent, overall);
+}
+
+/* two-byte characters (byte1 the high byte), as XTextWidth16 */
+int XTextExtents16 (XFontStruct *fs, _Xconst XChar2b *s, int len, int *dir, int *ascent, int *descent, XCharStruct *overall)
+{
+  QString t;
+  for (int i = 0; i < len; i++) t += QChar ((s[i].byte1 << 8) | s[i].byte2);
+  return text_extents (fs, t, dir, ascent, descent, overall);
+}
+
+} /* extern "C" */
+
+/* X's font name patterns: '*' any run of characters, '?' one, case ignored */
+static bool xlfd_glob (const char *p, const char *s)
+{
+  for (; *p; p++, s++) {
+    if (*p == '*') {
+      while (p[1] == '*') p++;
+      if (!p[1]) return true;
+      for (; *s; s++) if (xlfd_glob (p + 1, s)) return true;
+      return false;
+    }
+    if (!*s) return false;
+    if (*p != '?' && tolower ((unsigned char) *p) != tolower ((unsigned char) *s)) return false;
+  }
+  return !*s;
+}
+
+/* The classic core fonts of an X server (the 75/100 dpi bitmap sizes and
+ * the scalable name, size 0), as full XLFD names, the ones the pattern
+ * matches. Loading any of them gives the Qt font mq_font_from_xlfd maps it
+ * to. */
+static QList<QByteArray> core_font_names (const char *pattern)
+{
+  struct Face { const char *foundry, *family, *addstyle, *slants, *spacing, *encodings; };
+  static const Face faces[] = {
+    { "adobe", "helvetica", "", "ro", "p", "iso10646-1 iso8859-1" },
+    { "adobe", "courier", "", "ro", "m", "iso10646-1 iso8859-1" },
+    { "adobe", "times", "", "ri", "p", "iso10646-1 iso8859-1" },
+    { "adobe", "new century schoolbook", "", "ri", "p", "iso10646-1 iso8859-1" },
+    { "adobe", "utopia", "", "ri", "p", "iso10646-1 iso8859-1" },
+    { "adobe", "symbol", "", "r", "p", "adobe-fontspecific" },
+    { "b&h", "lucida", "sans", "ri", "p", "iso10646-1 iso8859-1" },
+    { "b&h", "lucidabright", "", "ri", "p", "iso10646-1 iso8859-1" },
+    { "b&h", "lucidatypewriter", "sans", "r", "m", "iso10646-1 iso8859-1" },
+    { "misc", "fixed", "", "r", "c", "iso10646-1 iso8859-1" },
+    { "itc", "zapf dingbats", "", "r", "p", "adobe-fontspecific" } };
+  static const int sizes[] = { 8, 10, 11, 12, 14, 17, 18, 20, 24, 25, 34, 0 };
+  QList<QByteArray> out;
+  for (const Face &f : faces)
+    for (const char *weight : { "medium", "bold" })
+      for (const char *sl = f.slants; *sl; sl++)
+        for (const QByteArray &enc : QByteArray (f.encodings).split (' '))
+          for (int px : sizes) {
+            int pt = px ? (px * 720 + 50) / 100 / 10 * 10 : 0;   /* at 100 dpi */
+            int avg = px ? px * (f.spacing[0] == 'p' ? 5 : 6) : 0;
+            int res = px ? 100 : 0;
+            char name[256];
+            snprintf (name, sizeof name, "-%s-%s-%s-%c-normal-%s-%d-%d-%d-%d-%s-%d-%s", f.foundry, f.family, weight, *sl,
+                      f.addstyle, px, pt, res, res, f.spacing, avg, enc.constData ());
+            if (xlfd_glob (pattern, name)) out << name;
+          }
+  return out;
+}
+
+extern "C" {
 char **XListFonts (Display * a0_, _Xconst char *pattern, int a2_, int *count)
 { MQ_FWD (XListFonts, a0_, a0_, pattern, a2_, count);
   QStringList bdf = pattern ? mq_bdf_list (QString::fromLatin1 (pattern)) : QStringList ();
@@ -2776,6 +3051,19 @@ char **XListFonts (Display * a0_, _Xconst char *pattern, int a2_, int *count)
     list[n] = nullptr;
     *count = n;
     return list;
+  }
+  /* an XLFD pattern with wildcards: the core fonts a server lists (FLTK
+   * picks the size it wants among them, or fills in a scalable name's) */
+  if (pattern && *pattern == '-' && strpbrk (pattern, "*?")) {
+    QList<QByteArray> names = core_font_names (pattern);
+    if (!names.isEmpty ()) {
+      int n = qMin ((int) names.size (), qMax (1, a2_));
+      char **list = (char **) malloc ((n + 1) * sizeof (char *));
+      for (int i = 0; i < n; i++) list[i] = strdup (names[i].constData ());
+      list[n] = nullptr;
+      *count = n;
+      return list;
+    }
   }
   char **list = (char **) malloc (2 * sizeof (char *));
   list[0] = strdup (pattern ? pattern : "fixed");
@@ -2854,7 +3142,7 @@ char *XKeysymToString (KeySym k)
     if (it.value () == k) return const_cast<char *> (it.key ().constData ());
   /* Unicode keysyms are named U+hex, as Xlib names them ("U20AC") */
   if ((k & 0xff000000) == 0x01000000) {
-    static QHash<KeySym, QByteArray> names;
+    static QHash<KeySym, QByteArray> &names = *new QHash<KeySym, QByteArray>;   /* outlives the program's static objects */
     QByteArray &n = names[k];
     if (n.isEmpty ()) n = "U" + QByteArray::number ((qulonglong) (k & 0xffffff), 16).toUpper ().rightJustified (4, '0');
     return n.data ();
@@ -3076,8 +3364,33 @@ void XShapeCombineRectangles (Display * a0_, Window dest, int a2_, int x, int y,
 /* ======================================================================
  * Regions (QRegion) and the context manager
  * ====================================================================== */
-struct _XRegion { QRegion r; };
-Region mq_region_for (const QRect &r) { auto *g = new _XRegion; g->r = QRegion (r); return g; }
+/* Xlib's own layout first (X11/Xregion.h): programs read size, numRects,
+ * rects and extents directly (FLTK draws a masked image rectangle by
+ * rectangle); the QRegion after them is what we compute with, and every
+ * change copies it back into the public fields (mq_region_sync) */
+struct XRegionBox { short x1, x2, y1, y2; };
+struct _XRegion {
+  long size = 0;
+  long numRects = 0;
+  XRegionBox *rects = nullptr;
+  XRegionBox extents = { 0, 0, 0, 0 };
+  QRegion r;
+  ~_XRegion () { free (rects); }
+};
+static Region mq_region_sync (Region g)
+{
+  long n = g->r.rectCount ();
+  if (n > g->size) {
+    g->rects = (XRegionBox *) realloc (g->rects, n * sizeof (XRegionBox));
+    g->size = n;
+  }
+  g->numRects = 0;
+  for (const QRect &q : g->r) g->rects[g->numRects++] = { (short) q.x (), (short) (q.x () + q.width ()), (short) q.y (), (short) (q.y () + q.height ()) };
+  QRect b = g->r.boundingRect ();
+  g->extents = n ? XRegionBox { (short) b.x (), (short) (b.x () + b.width ()), (short) b.y (), (short) (b.y () + b.height ()) } : XRegionBox { 0, 0, 0, 0 };
+  return g;
+}
+Region mq_region_for (const QRect &r) { auto *g = new _XRegion; g->r = QRegion (r); return mq_region_sync (g); }
 void mq_region_free (Region r) { delete r; }
 
 extern "C" {
@@ -3099,26 +3412,27 @@ int XClipBox (Region r, XRectangle *out)
   out->x = b.x (); out->y = b.y (); out->width = b.width (); out->height = b.height ();
   return 1;
 }
-int XOffsetRegion (Region r, int dx, int dy) { r->r.translate (dx, dy); return 1; }
+int XOffsetRegion (Region r, int dx, int dy) { r->r.translate (dx, dy); mq_region_sync (r); return 1; }
 int XShrinkRegion (Region r, int dx, int dy)
 {
   QRegion out;
   for (const QRect &q : r->r) out += q.adjusted (dx, dy, -dx, -dy);
   r->r = out;
+  mq_region_sync (r);
   return 1;
 }
-int XUnionRectWithRegion (XRectangle *rect, Region src, Region dst) { dst->r = src->r + QRect (rect->x, rect->y, rect->width, rect->height); return 1; }
-int XUnionRegion (Region a, Region b, Region dst) { dst->r = a->r + b->r; return 1; }
-int XIntersectRegion (Region a, Region b, Region dst) { dst->r = a->r & b->r; return 1; }
-int XSubtractRegion (Region a, Region b, Region dst) { dst->r = a->r - b->r; return 1; }
-int XXorRegion (Region a, Region b, Region dst) { dst->r = a->r ^ b->r; return 1; }
+int XUnionRectWithRegion (XRectangle *rect, Region src, Region dst) { dst->r = src->r + QRect (rect->x, rect->y, rect->width, rect->height); mq_region_sync (dst); return 1; }
+int XUnionRegion (Region a, Region b, Region dst) { dst->r = a->r + b->r; mq_region_sync (dst); return 1; }
+int XIntersectRegion (Region a, Region b, Region dst) { dst->r = a->r & b->r; mq_region_sync (dst); return 1; }
+int XSubtractRegion (Region a, Region b, Region dst) { dst->r = a->r - b->r; mq_region_sync (dst); return 1; }
+int XXorRegion (Region a, Region b, Region dst) { dst->r = a->r ^ b->r; mq_region_sync (dst); return 1; }
 Region XPolygonRegion (XPoint *pts, int n, int rule)
 {
   QPolygon p;
   for (int i = 0; i < n; i++) p << QPoint (pts[i].x, pts[i].y);
   auto *r = new _XRegion;
   r->r = QRegion (p, rule == WindingRule ? Qt::WindingFill : Qt::OddEvenFill);
-  return r;
+  return mq_region_sync (r);
 }
 
 int XSetRegion (Display *, GC gc, Region r)
@@ -3133,7 +3447,7 @@ int XSetRegion (Display *, GC gc, Region r)
 /* the X context manager: data per (resource id, context) */
 static QHash<QPair<XID, XContext>, XPointer> &contexts ()
 {
-  static QHash<QPair<XID, XContext>, XPointer> h;
+  static QHash<QPair<XID, XContext>, XPointer> &h = *new QHash<QPair<XID, XContext>, XPointer>;   /* outlives the program's static objects */
   return h;
 }
 

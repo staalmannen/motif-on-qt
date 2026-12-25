@@ -39,6 +39,8 @@ set_tests_properties (grace PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MO
 motif_program (xawfaces ${CMAKE_SOURCE_DIR}/tests/xawfaces.c)
 target_link_libraries (xawfaces PRIVATE Xaw7 Xmu)
 set_tests_properties (xawfaces PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIFQT_AUTOQUIT=10000")
+motif_program (xlib_test ${CMAKE_SOURCE_DIR}/tests/xlib.c)
+set_tests_properties (xlib_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
 
 # XView and XForms programs, linked the way their Makefiles do
 motif_program (xforms_hello ${CMAKE_SOURCE_DIR}/examples/xforms_hello.c)
