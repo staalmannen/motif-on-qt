@@ -38,6 +38,17 @@ set (MQ_SOURCES
   src/xim.cpp
   src/xfont_bdf.cpp)
 
+# Xft (anti-aliased text, for FOX, FLTK and xfe) on Qt fonts, with the real
+# fontconfig for patterns; its header includes FreeType's
+find_package (PkgConfig QUIET)
+if (PkgConfig_FOUND)
+  pkg_check_modules (MQ_FC QUIET fontconfig freetype2)
+endif ()
+if (MQ_FC_FOUND)
+  list (APPEND MQ_SOURCES src/xft.cpp)
+  set (MQ_XFT ON)
+endif ()
+
 # XForms: the genuine XForms 1.2.4 library (LGPL), unmodified, on our Xlib.
 # Its sources include "include/forms.h" (our include/forms.h, the header
 # XForms' build assembles) and fd/ includes "../include/forms.h"
@@ -165,6 +176,10 @@ add_library (motif-on-qt STATIC ${MQ_SOURCES})
 target_include_directories (motif-on-qt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE src)
 target_compile_options (motif-on-qt PRIVATE ${MQ_WARNINGS})
 target_link_libraries (motif-on-qt PUBLIC ${QT_WIDGETS})
+if (MQ_XFT)
+  target_include_directories (motif-on-qt PUBLIC ${MQ_FC_INCLUDE_DIRS})
+  target_link_libraries (motif-on-qt PUBLIC ${MQ_FC_LINK_LIBRARIES})
+endif ()
 set_target_properties (motif-on-qt PROPERTIES
   POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
@@ -178,6 +193,10 @@ if (MQ_BUILD_SHARED)
   target_include_directories (motif-on-qt-shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE src)
   target_compile_options (motif-on-qt-shared PRIVATE ${MQ_WARNINGS})
   target_link_libraries (motif-on-qt-shared PUBLIC ${QT_WIDGETS})
+  if (MQ_XFT)
+    target_include_directories (motif-on-qt-shared PUBLIC ${MQ_FC_INCLUDE_DIRS})
+    target_link_libraries (motif-on-qt-shared PUBLIC ${MQ_FC_LINK_LIBRARIES})
+  endif ()
   target_link_options (motif-on-qt-shared PRIVATE -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/src/motif-on-qt.map -Wl,-Bsymbolic-functions)
   set_target_properties (motif-on-qt-shared PROPERTIES OUTPUT_NAME motif-on-qt VERSION ${PROJECT_VERSION} SOVERSION 0
     LINK_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/motif-on-qt.map LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib/shared)
@@ -236,6 +255,27 @@ Cflags: -I\${includedir}
 Libs: -L\${libdir} ${libs}
 ")
   endforeach ()
+  if (MQ_XFT)
+    foreach (pc "xft|Xft|2.3.6|-lXft|fontconfig freetype2" "xrender|Xrender|0.9.11|-lXrender|x11")
+      string (REPLACE "|" ";" f "${pc}")
+      list (GET f 0 name)
+      list (GET f 1 desc)
+      list (GET f 2 version)
+      list (GET f 3 libs)
+      list (GET f 4 req)
+      file (WRITE ${dir}/${name}.pc
+"libdir=${libdir}
+includedir=${includedir}
+
+Name: ${desc}
+Description: ${desc} API provided by Motif on Qt
+Version: ${version}
+Requires: ${req}
+Cflags: -I\${includedir}
+Libs: -L\${libdir} ${libs}
+")
+    endforeach ()
+  endif ()
 endfunction ()
 
 # build tree: absolute paths to this build and to the Qt it was built with
@@ -243,6 +283,10 @@ set (MQ_BUILD_QT "$<TARGET_LINKER_FILE:Qt6::Widgets> $<TARGET_LINKER_FILE:Qt6::G
 foreach (n ${MQ_LINK_NAMES})
   mq_link_script (${CMAKE_BINARY_DIR}/lib/lib${n}.so ${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a "${MQ_BUILD_QT}")
 endforeach ()
+if (MQ_XFT)
+  mq_link_script (${CMAKE_BINARY_DIR}/lib/libXft.so ${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a "${MQ_BUILD_QT}" -lfontconfig)
+  mq_link_script (${CMAKE_BINARY_DIR}/lib/libXrender.so ${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a "${MQ_BUILD_QT}")
+endif ()
 if (MQ_BUILD_XVIEW)
   foreach (n ${MQ_XVIEW_LINK_NAMES})
     mq_link_script (${CMAKE_BINARY_DIR}/lib/lib${n}.so "${CMAKE_BINARY_DIR}/lib/libmotif-on-qt-xview.a ${CMAKE_BINARY_DIR}/lib/libmotif-on-qt.a"
@@ -256,6 +300,11 @@ set (MQ_STAGE ${CMAKE_BINARY_DIR}/install-files)
 foreach (n ${MQ_LINK_NAMES})
   mq_link_script (${MQ_STAGE}/lib${n}.so ${MQ_INSTALL_LIBDIR}/libmotif-on-qt.a "${MQ_QT_LIBS}")
 endforeach ()
+if (MQ_XFT)
+  mq_link_script (${MQ_STAGE}/libXft.so ${MQ_INSTALL_LIBDIR}/libmotif-on-qt.a "${MQ_QT_LIBS}" -lfontconfig)
+  mq_link_script (${MQ_STAGE}/libXrender.so ${MQ_INSTALL_LIBDIR}/libmotif-on-qt.a "${MQ_QT_LIBS}")
+  install (FILES ${MQ_STAGE}/libXft.so ${MQ_STAGE}/libXrender.so DESTINATION ${MQ_INSTALL_LIBDIR})
+endif ()
 if (MQ_BUILD_XVIEW)
   foreach (n ${MQ_XVIEW_LINK_NAMES})
     mq_link_script (${MQ_STAGE}/lib${n}.so "${MQ_INSTALL_LIBDIR}/libmotif-on-qt-xview.a ${MQ_INSTALL_LIBDIR}/libmotif-on-qt.a"

@@ -41,6 +41,12 @@ target_link_libraries (xawfaces PRIVATE Xaw7 Xmu)
 set_tests_properties (xawfaces PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIFQT_AUTOQUIT=10000")
 motif_program (xlib_test ${CMAKE_SOURCE_DIR}/tests/xlib.c)
 set_tests_properties (xlib_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+if (MQ_XFT)
+  motif_program (xft_test ${CMAKE_SOURCE_DIR}/tests/xft.c)
+  target_include_directories (xft_test PRIVATE ${MQ_FC_INCLUDE_DIRS})
+  target_link_libraries (xft_test PRIVATE Xft)
+  set_tests_properties (xft_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+endif ()
 
 # XView and XForms programs, linked the way their Makefiles do
 motif_program (xforms_hello ${CMAKE_SOURCE_DIR}/examples/xforms_hello.c)

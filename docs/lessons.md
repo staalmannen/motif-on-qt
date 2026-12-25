@@ -300,3 +300,17 @@ Things that cost time once; check here before debugging something similar.
   without a window id (use `-window root` and trim).
 - A flat PDF outline from LibreOffice HTML export is not a nested outline;
   `tests/mkpdf-outline.py` writes one.
+
+## Lessons from Xft (for FOX and xfe)
+
+- xfe refuses a FOX built without Xft, so Xft is part of the library
+  (`src/xft.cpp`, with `-lXft`, `xft.pc`, `xrender.pc`). Patterns, matching
+  and font lists are the real fontconfig's; Qt loads the very file
+  fontconfig matched (`QFontDatabase::addApplicationFont`), so faces and
+  sizes are Xft's.
+- Xft's `height` is the face's line spacing and can be smaller than
+  `ascent + descent`; ascent and descent are rounded up.
+- The default DPI comes from the screen (`DisplayHeight / DisplayHeightMM`),
+  as in Xft: point sizes then differ by display, as they do on X.
+- Advances are whole pixels, laid out glyph by glyph, so what
+  `XftTextExtents*` says is where `XftDrawString*` puts the glyphs.

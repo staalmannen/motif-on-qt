@@ -3396,6 +3396,7 @@ static Region mq_region_sync (Region g)
   g->extents = n ? XRegionBox { (short) b.x (), (short) (b.x () + b.width ()), (short) b.y (), (short) (b.y () + b.height ()) } : XRegionBox { 0, 0, 0, 0 };
   return g;
 }
+QRegion mq_region_qt (Region r) { return r ? r->r : QRegion (); }
 Region mq_region_for (const QRect &r) { auto *g = new _XRegion; g->r = QRegion (r); return mq_region_sync (g); }
 void mq_region_free (Region r) { delete r; }
 
