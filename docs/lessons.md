@@ -201,6 +201,33 @@ Things that cost time once; check here before debugging something similar.
   msg)`, which glibc happens to survive, loses the message
   (`patches/03-overlapping-sprintf.patch`).
 
+## Lessons from FLTK
+
+- FLTK walks Xlib's private region struct (`r->numRects`, `r->rects`,
+  from `X11/Xregion.h` or its own copy of the layout) to draw masked images
+  one rectangle at a time. Our `_XRegion` starts with Xlib's fields and
+  copies the QRegion into them after every change (`mq_region_sync`); the
+  genuine `Xregion.h` is installed too.
+- A GC's protocol defaults are not all zero: `arc_mode` is `ArcPieSlice`
+  (1; `ArcChord` is 0), `cap_style` is `CapButt`, dashes are 4. With a
+  zeroed GC FLTK's rounded "plastic" boxes, made of 45- and 90-degree pies,
+  came out as slivers.
+- Programs fill in an `XImage` themselves and call `XPutImage` without
+  `XInitImage`; the struct has no functions then. `XPutImage` and
+  `XGetSubImage` set them up.
+- FLTK 1.3 `dlopen`s libXrandr (and other toolkits other X extension
+  libraries) when dlopen is available, and calls it with our Display:
+  a crash in the real libX11. Our `dlopen` refuses X client libraries to
+  the program (not to Qt or other foreign callers, which need the real
+  ones); the program then works as on a server without the extension.
+- `XListFonts` with a core-font pattern must list real XLFD names with
+  sizes: FLTK picks a size from the list, and an echoed pattern gave it
+  the smallest. `core_font_names` generates the usual 75/100 dpi set.
+- Static C++ objects in the program (FLTK's built-in pixmaps) free X
+  resources from their destructors at exit, after function-local static
+  tables in our library were destroyed. Those tables are allocated once
+  and never freed (`static T &h = *new T`).
+
 ## Build and link
 
 - Generated tables: names/types only defined in Motif's private headers
