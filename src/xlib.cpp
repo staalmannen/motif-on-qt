@@ -9,6 +9,10 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
+#include <QtGui/qtguiglobal.h>
+#if QT_CONFIG(opengl)
+#include <QOpenGLContext>
+#endif
 #include <X11/XKBlib.h>
 
 #include <X11/Xatom.h>
@@ -1342,7 +1346,16 @@ int XMapWindow (Display * a0_, Window w)
   } else if (QWidget *qw = window_widget (w)) {
     qw->show ();
     static bool registered = false;
-    if (!registered && qw->windowHandle ()) { registered = true; atexit (xwindows_at_exit); }
+    if (!registered && qw->windowHandle ()) {
+      registered = true;
+      /* Qt's per-thread OpenGL context storage, used by every QWindow's
+       * destructor, is made on first use: made now, so it outlives this
+       * handler (a tooltip or dialog painting first made it later) */
+#if QT_CONFIG(opengl)
+      (void) QOpenGLContext::currentContext ();
+#endif
+      atexit (xwindows_at_exit);
+    }
   }
   return 1;
 }

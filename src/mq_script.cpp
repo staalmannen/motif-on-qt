@@ -22,6 +22,7 @@
  */
 #include <QFileDialog>
 #include <QMenu>
+#include <QPointer>
 #include <QMouseEvent>
 #include <QFileInfo>
 #include <QLineEdit>
@@ -250,6 +251,14 @@ static void run_step (QStringList &steps)
       QWidget *t = QApplication::activePopupWidget ();
       if (!t) t = QApplication::widgetAt (g);
       if (!t) { fprintf (stderr, "script: nothing under the pointer\n"); continue; }
+      /* the window the pointer was over is told it left, as a real move
+       * would (Qt sends no Leave for synthesized moves) */
+      static QPointer<QWidget> hovered;
+      if (hovered && hovered != t && !hovered->isAncestorOf (t)) {
+        QEvent leave (QEvent::Leave);
+        QApplication::sendEvent (hovered, &leave);
+      }
+      hovered = t;
       QMouseEvent e (QEvent::MouseMove, QPointF (t->mapFromGlobal (g)), QPointF (g), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
       QApplication::sendEvent (t, &e);
     } else if (cmd == "popup") {

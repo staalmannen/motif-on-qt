@@ -50,6 +50,8 @@ set_tests_properties (qtdialogs_test PROPERTIES TIMEOUT 30 ENVIRONMENT
 motif_program (qtmenus_test ${CMAKE_SOURCE_DIR}/tests/qtmenus.c)
 set_tests_properties (qtmenus_test PROPERTIES TIMEOUT 30 ENVIRONMENT
   "QT_QPA_PLATFORM=offscreen;MOTIFQT_SCRIPT=wait 500\\;popup cut\\;wait 300\\;popup Insert/Date\\;wait 300\\;popup\\;wait 300\\;key Left\\;wait 300\\;pointer 60 10")
+motif_program (qttooltips_test ${CMAKE_SOURCE_DIR}/tests/qttooltips.c)
+set_tests_properties (qttooltips_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 if (MQ_XFT)
   motif_program (xft_test ${CMAKE_SOURCE_DIR}/tests/xft.c)
   target_include_directories (xft_test PRIVATE ${MQ_FC_INCLUDE_DIRS})

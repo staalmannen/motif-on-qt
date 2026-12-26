@@ -34,8 +34,9 @@ pixels stay on the root window).
   <button> x y` clicks whatever window is there, for toolkits that draw
   their own widgets), `popup [<item/path>]` (chooses in the open Qt popup
   menu of `include/mq_menus.h`, FOX's and FLTK's; no path closes it),
-  `pointer x y` (moves the pointer over the open menu, onto a menu bar's
-  other title),
+  `pointer x y` (moves the pointer to x y on the screen: over the open
+  menu, onto a menu bar's other title, or onto a window, which the window
+  it was over is told it left - for tooltips),
   `drag <widget> x1 y1 x2 y2`, `menu File/Open...` (a menu bar item by its
   labels), `type <widget> <text>`, `preedit <widget> <text>`
   and `commit <widget> <text>` (input method events), `dialog [<answer>]`
