@@ -333,6 +333,17 @@ Things that cost time once; check here before debugging something similar.
 
 ## Lessons from Qt dialogs for FOX and FLTK
 
+- Dialogs are made on the heap, parented to the program's window: a
+  program that exits inside one (a timer, a callback calling exit) has its
+  windows deleted at exit with their children, and a dialog on the stack
+  was freed a second time ("double free" in FLTK's message demo).
+- FLTK's `take_focus()` maps a window that was never shown (X11 focus needs
+  a mapped window): a toolkit's own dialog code must hand over to Qt before
+  anything in it touches focus, or its empty window shows behind Qt's.
+- FOX's `FXFontSelector::setFontSelection` clamps every slant above
+  `ReverseOblique` (1) to it, so Italic (8) cannot go back through it;
+  fox-made-qt keeps the Qt choice beside the dialog instead.
+
 - `include/mq_dialogs.h` is the C door to Qt's dialogs for toolkits that
   draw their own widgets; the toolkit side is a replacement of one of its
   source files (fox-made-qt's and fltk-made-qt's `qt/`), not a patch.

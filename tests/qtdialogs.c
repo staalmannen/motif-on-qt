@@ -53,6 +53,28 @@ int main (int argc, char **argv)
 
   /* cancelled */
   CHECK (!mq_file_dialog (dpy, w, MQ_FILE_OPEN, "Cancel", dir, NULL, NULL));
+  /* a message box: the button pressed, by its index; escaped */
+  const char *buttons[] = { "&Cancel", "Do&n't Save", "&Save" };
+  CHECK (mq_message_box (dpy, w, MQ_MESSAGE_QUESTION, "Save?", "Save changes?", buttons, 3, 2) == 1);
+  CHECK (mq_message_box (dpy, w, MQ_MESSAGE_WARNING, "Save?", "Save changes?", buttons, 3, 2) == -1);
+
+  /* input */
+  r = mq_input_dialog (dpy, w, "Name", "Your name:", "x", 0);
+  CHECK (r && !strcmp (r, "Ada Lovelace"));
+  free (r);
+  CHECK (!mq_input_dialog (dpy, w, "Secret", "Password:", "", MQ_INPUT_PASSWORD));
+
+  /* colour */
+  unsigned char rgba[4] = { 1, 2, 3, 255 };
+  CHECK (mq_color_dialog (dpy, w, "Colour", rgba, 0));
+  CHECK (rgba[0] == 0x12 && rgba[1] == 0x34 && rgba[2] == 0x56 && rgba[3] == 255);
+
+  /* font */
+  MqFontChoice f = { "Sans", 100, 400, 0, 0 };
+  CHECK (mq_font_dialog (dpy, w, "Font", &f));
+  printf ("font: %s %d %d %d\n", f.family, f.points_x10, f.weight, f.italic);
+  CHECK (!strcmp (f.family, "DejaVu Sans Mono") && f.points_x10 == 140 && f.weight == 700 && f.italic != 0);
+
   XCloseDisplay (dpy);
   printf ("ok\n");
   return 0;
