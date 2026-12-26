@@ -139,6 +139,7 @@ bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe)
   case MQ_QKeyPress:
   case MQ_QKeyRelease: {
     auto *ke = static_cast<QKeyEvent *> (e);
+    if (e->type () == MQ_QKeyRelease && ke->isAutoRepeat () && mq_detectable_autorepeat) return false;
     xe->xkey.type = e->type () == MQ_QKeyPress ? KeyPress : KeyRelease;
     xe->xkey.keycode = (unsigned int) qt_keysym (ke);   /* this "server" uses keysyms as keycodes */
     xe->xkey.state = qt_state (ke->modifiers (), Qt::NoButton);

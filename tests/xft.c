@@ -96,6 +96,31 @@ int main (void)
   ink (d, p, W, H, 100, 0, 10, 10, &in, &out);
   CHECK (in == 100);
 
+  /* glyph by glyph, as st draws: the same advances and ink */
+  FT_UInt gm = XftCharIndex (d, f, 'M');
+  FT_UInt g4[4] = { gm, gm, gm, gm };
+  XGlyphInfo ge;
+  XftGlyphExtents (d, f, g4, 4, &ge);
+  CHECK (ge.xOff == m.xOff);
+  XFillRectangle (d, p, gc, 0, 0, W, H);
+  XftGlyphFontSpec spec[2] = { { f, gm, (short) x, (short) y }, { f, gm, (short) (x + one.xOff + 30), (short) y } };
+  XftDrawGlyphFontSpec (xd, &col, spec, 2);
+  ink (d, p, W, H, 0, 0, x + 40, H, &in, &out);
+  CHECK (in > 5 && out > 5);
+
+  FcPattern *xp = XftXlfdParse ("-misc-fixed-bold-r-normal--13-120-75-75-c-70-iso8859-1", False, False);
+  CHECK (xp != NULL);
+  if (xp) {
+    FcChar8 *fam = NULL;
+    double xps = 0;
+    int wt = 0;
+    CHECK (FcPatternGetString (xp, FC_FAMILY, 0, &fam) == FcResultMatch && !strcmp ((char *) fam, "fixed"));
+    CHECK (FcPatternGetDouble (xp, FC_PIXEL_SIZE, 0, &xps) == FcResultMatch && xps == 13);
+    CHECK (FcPatternGetInteger (xp, FC_WEIGHT, 0, &wt) == FcResultMatch && wt == FC_WEIGHT_BOLD);
+    FcPatternDestroy (xp);
+  }
+  CHECK (XftXlfdParse ("sans-12", False, False) == NULL);
+
   XftColor red;
   CHECK (XftColorAllocName (d, v, cm, "red", &red));
   CHECK (red.color.red == 0xffff && red.color.green == 0);

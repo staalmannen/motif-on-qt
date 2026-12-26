@@ -10,6 +10,7 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xregion.h>
+#include <X11/XKBlib.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,6 +145,50 @@ int main (void)
    * would go to a real X server with our Display */
   CHECK (dlopen ("libXrandr.so.2", RTLD_LAZY) == NULL);
   CHECK (dlopen ("libXinerama.so.1", RTLD_LAZY) == NULL);
+
+  /* ConfigureNotify only when the geometry changes, as from a server:
+   * not when a window is created or mapped (FOX hands a child's configure
+   * to its target: xfi's main window became 1x1) */
+  {
+    Window top = XCreateSimpleWindow (dpy, DefaultRootWindow (dpy), 10, 10, 200, 100, 0, 0, 0xffffff);
+    Window kid = XCreateSimpleWindow (dpy, top, 0, 0, 1, 1, 0, 0, 0xffffff);
+    XSelectInput (dpy, kid, StructureNotifyMask);
+    XMapWindow (dpy, kid);
+    XMapWindow (dpy, top);
+    XSync (dpy, False);
+    int cfg = 0, map = 0;
+    XEvent e;
+    for (int i = 0; i < 20; i++) {
+      while (XCheckWindowEvent (dpy, kid, StructureNotifyMask, &e)) {
+        if (e.type == ConfigureNotify) cfg++;
+        if (e.type == MapNotify) map++;
+      }
+      XSync (dpy, False);
+    }
+    CHECK (map == 1 && cfg == 0);
+    XResizeWindow (dpy, kid, 30, 20);
+    XSync (dpy, False);
+    cfg = 0;
+    int w = 0;
+    for (int i = 0; i < 20; i++) {
+      while (XCheckWindowEvent (dpy, kid, StructureNotifyMask, &e))
+        if (e.type == ConfigureNotify) { cfg++; w = e.xconfigure.width; }
+      XSync (dpy, False);
+    }
+    CHECK (cfg == 1 && w == 30);
+    XDestroyWindow (dpy, top);
+  }
+
+  /* XKB: detectable auto-repeat (xfe), versions, keycode to keysym */
+  Bool supported = False;
+  int major = XkbMajorVersion, minor = XkbMinorVersion;
+  CHECK (XkbLibraryVersion (&major, &minor));
+  CHECK (XkbQueryExtension (dpy, NULL, NULL, NULL, &major, &minor) && major == XkbMajorVersion);
+  CHECK (!XkbGetDetectableAutoRepeat (dpy, &supported) && supported);
+  CHECK (XkbSetDetectableAutoRepeat (dpy, True, &supported) && supported);
+  CHECK (XkbGetDetectableAutoRepeat (dpy, NULL));
+  CHECK (XkbKeycodeToKeysym (dpy, XKeysymToKeycode (dpy, XK_a), 0, 0) == XK_a);
+  XkbSetDetectableAutoRepeat (dpy, False, NULL);
 
   printf ("xlib: ok\n");
   return 0;

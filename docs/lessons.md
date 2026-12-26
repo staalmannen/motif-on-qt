@@ -314,3 +314,19 @@ Things that cost time once; check here before debugging something similar.
   as in Xft: point sizes then differ by display, as they do on X.
 - Advances are whole pixels, laid out glyph by glyph, so what
   `XftTextExtents*` says is where `XftDrawString*` puts the glyphs.
+
+## Lessons from xfe
+
+- ConfigureNotify only when a window's geometry changes, never for
+  creating or mapping it, as from a real server. Qt sends a resize and a
+  move event when a window is first shown; FOX passes a child's
+  SEL_CONFIGURE on to its target, and a never-configured 1x1 child told
+  xfi's main window it was 1x1 (the window stayed white, its children one
+  pixel wide). Each window keeps the geometry X last reported.
+- xfe calls `XkbSetDetectableAutoRepeat`: a held key then sends presses
+  only. Qt marks the auto-repeat releases, which are dropped once a program
+  asks. The genuine XKBlib.h, XKB.h and XKBstr.h are in `include/` (xfe
+  found the system's before).
+- xfe's built-in terminal (st) draws glyph by glyph with
+  `XftDrawGlyphFontSpec` and opens fonts from XLFD names with
+  `XftXlfdParse`.

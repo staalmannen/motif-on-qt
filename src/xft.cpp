@@ -148,6 +148,53 @@ void draw_string (XftDraw *xd, const XftColor *color, XftFont *pub, int x, int y
   mq_window_flush (d->drawable);
 }
 
+/* glyphs at given positions, each in its own font (st draws so) */
+struct Placed { XftFont *font; quint32 glyph; int x, y; };
+
+void draw_placed (XftDraw *xd, const XftColor *color, const QList<Placed> &gl)
+{
+  auto *d = reinterpret_cast<MqXftDraw *> (xd);
+  if (!d || gl.isEmpty ()) return;
+  QImage *img = mq_window_image (d->drawable, true);
+  if (!img) return;
+  {
+    QPainter p (img);
+    if (d->clipped) p.setClipRegion (d->clip);
+    const XRenderColor &c = color->color;
+    p.setPen (QColor (c.red >> 8, c.green >> 8, c.blue >> 8, c.alpha >> 8));
+    for (int i = 0; i < gl.size ();) {
+      XftFont *font = gl[i].font;
+      QGlyphRun run;
+      QList<quint32> ids;
+      QList<QPointF> pos;
+      for (; i < gl.size () && gl[i].font == font; i++) {
+        ids << gl[i].glyph;
+        pos << QPointF (gl[i].x, gl[i].y);
+      }
+      if (!font || !F (font)->raw.isValid ()) continue;
+      run.setRawFont (F (font)->raw);
+      run.setGlyphIndexes (ids);
+      run.setPositions (pos);
+      p.drawGlyphRun (QPointF (0, 0), run);
+    }
+  }
+  mq_window_flush (d->drawable);
+}
+
+QList<Placed> advance_glyphs (XftFont *pub, int x, int y, const FT_UInt *glyphs, int n)
+{
+  QList<Placed> gl;
+  if (!pub) return gl;
+  QList<quint32> ids;
+  for (int i = 0; i < n; i++) ids << glyphs[i];
+  QList<QPointF> adv = F (pub)->raw.advancesForGlyphIndexes (ids);
+  for (int i = 0; i < n; i++) {
+    gl << Placed { pub, ids[i], x, y };
+    x += qRound (adv.value (i).x ());
+  }
+  return gl;
+}
+
 QString latin1 (const FcChar8 *s, int len) { return QString::fromLatin1 ((const char *) s, len); }
 QString utf8 (const FcChar8 *s, int len) { return QString::fromUtf8 ((const char *) s, len); }
 QString utf16 (const FcChar8 *s, FcEndian e, int len)
@@ -413,5 +460,103 @@ void XftDrawString16 (XftDraw *d, _Xconst XftColor *c, XftFont *f, int x, int y,
 void XftDrawString32 (XftDraw *d, _Xconst XftColor *c, XftFont *f, int x, int y, _Xconst FcChar32 *s, int len) { draw_string (d, c, f, x, y, ucs4 (s, len)); }
 void XftDrawStringUtf8 (XftDraw *d, _Xconst XftColor *c, XftFont *f, int x, int y, _Xconst FcChar8 *s, int len) { draw_string (d, c, f, x, y, utf8 (s, len)); }
 void XftDrawStringUtf16 (XftDraw *d, _Xconst XftColor *c, XftFont *f, int x, int y, _Xconst FcChar8 *s, FcEndian e, int len) { draw_string (d, c, f, x, y, utf16 (s, e, len)); }
+
+/* ---- glyphs ----------------------------------------------------------- */
+void XftGlyphExtents (Display *, XftFont *pub, _Xconst FT_UInt *glyphs, int n, XGlyphInfo *gi)
+{
+  memset (gi, 0, sizeof (*gi));
+  if (!pub || n <= 0) return;
+  MqXftFont *f = F (pub);
+  QList<quint32> ids;
+  for (int i = 0; i < n; i++) ids << glyphs[i];
+  QList<QPointF> adv = f->raw.advancesForGlyphIndexes (ids);
+  QRectF ink;
+  int x = 0;
+  for (int i = 0; i < n; i++) {
+    ink |= f->raw.boundingRect (ids[i]).translated (x, 0);
+    x += qRound (adv.value (i).x ());
+  }
+  QRect r = ink.toAlignedRect ();
+  gi->width = (unsigned short) qMax (0, r.width ());
+  gi->height = (unsigned short) qMax (0, r.height ());
+  gi->x = (short) -r.x ();
+  gi->y = (short) -r.y ();
+  gi->xOff = (short) x;
+}
+
+FcBool XftFontCheckGlyph (Display *, XftFont *, FcBool, FT_UInt, FT_UInt *, int *nmissing)
+{
+  if (nmissing) *nmissing = 0;
+  return FcFalse;   /* glyphs are always there: Qt renders them on demand */
+}
+
+void XftDrawGlyphs (XftDraw *d, _Xconst XftColor *c, XftFont *f, int x, int y, _Xconst FT_UInt *glyphs, int n)
+{
+  draw_placed (d, c, advance_glyphs (f, x, y, glyphs, n));
+}
+
+void XftDrawGlyphSpec (XftDraw *d, _Xconst XftColor *c, XftFont *f, _Xconst XftGlyphSpec *g, int n)
+{
+  QList<Placed> gl;
+  for (int i = 0; i < n; i++) gl << Placed { f, (quint32) g[i].glyph, g[i].x, g[i].y };
+  draw_placed (d, c, gl);
+}
+
+void XftDrawGlyphFontSpec (XftDraw *d, _Xconst XftColor *c, _Xconst XftGlyphFontSpec *g, int n)
+{
+  QList<Placed> gl;
+  for (int i = 0; i < n; i++) gl << Placed { g[i].font, (quint32) g[i].glyph, g[i].x, g[i].y };
+  draw_placed (d, c, gl);
+}
+
+void XftDrawCharSpec (XftDraw *d, _Xconst XftColor *c, XftFont *f, _Xconst XftCharSpec *ch, int n)
+{
+  QList<Placed> gl;
+  for (int i = 0; i < n; i++) gl << Placed { f, (quint32) XftCharIndex (nullptr, f, ch[i].ucs4), ch[i].x, ch[i].y };
+  draw_placed (d, c, gl);
+}
+
+void XftDrawCharFontSpec (XftDraw *d, _Xconst XftColor *c, _Xconst XftCharFontSpec *ch, int n)
+{
+  QList<Placed> gl;
+  for (int i = 0; i < n; i++) gl << Placed { ch[i].font, (quint32) XftCharIndex (nullptr, ch[i].font, ch[i].ucs4), ch[i].x, ch[i].y };
+  draw_placed (d, c, gl);
+}
+
+/* ---- XLFD names as patterns ------------------------------------------- */
+FcPattern *XftXlfdParse (_Xconst char *xlfd, Bool ignore_scalable, Bool)
+{
+  if (!xlfd || xlfd[0] != '-') return nullptr;
+  QList<QByteArray> f = QByteArray (xlfd + 1).split ('-');
+  if (f.size () < 13) return nullptr;
+  auto set = [] (const QByteArray &v) { return !v.isEmpty () && v != "*" && v != "?"; };
+  FcPattern *p = FcPatternCreate ();
+  if (set (f[0])) FcPatternAddString (p, FC_FOUNDRY, (const FcChar8 *) f[0].constData ());
+  if (set (f[1])) FcPatternAddString (p, FC_FAMILY, (const FcChar8 *) f[1].constData ());
+  QByteArray w = f[2].toLower ();
+  if (set (w)) {
+    int fw = FC_WEIGHT_MEDIUM;
+    if (w.contains ("thin")) fw = FC_WEIGHT_THIN;
+    else if (w.contains ("extralight") || w.contains ("ultralight")) fw = FC_WEIGHT_EXTRALIGHT;
+    else if (w.contains ("light")) fw = FC_WEIGHT_LIGHT;
+    else if (w.contains ("demi") || w.contains ("semi")) fw = FC_WEIGHT_DEMIBOLD;
+    else if (w.contains ("extrabold") || w.contains ("ultrabold")) fw = FC_WEIGHT_EXTRABOLD;
+    else if (w.contains ("bold")) fw = FC_WEIGHT_BOLD;
+    else if (w.contains ("black") || w.contains ("heavy")) fw = FC_WEIGHT_BLACK;
+    FcPatternAddInteger (p, FC_WEIGHT, fw);
+  }
+  QByteArray sl = f[3].toLower ();
+  if (set (sl))
+    FcPatternAddInteger (p, FC_SLANT, sl == "i" ? FC_SLANT_ITALIC : sl == "o" ? FC_SLANT_OBLIQUE : FC_SLANT_ROMAN);
+  bool okp = false, okt = false;
+  int px = f[6].toInt (&okp), pt = f[7].toInt (&okt);
+  if (okp && px > 0) FcPatternAddDouble (p, FC_PIXEL_SIZE, px);
+  else if (okt && pt > 0) FcPatternAddDouble (p, FC_SIZE, pt / 10.0);
+  else if (!ignore_scalable) FcPatternAddBool (p, FC_SCALABLE, FcTrue);
+  QByteArray sp = f[10].toLower ();
+  if (sp == "m" || sp == "c") FcPatternAddInteger (p, FC_SPACING, sp == "m" ? FC_MONO : FC_CHARCELL);
+  else if (sp == "p") FcPatternAddInteger (p, FC_SPACING, FC_PROPORTIONAL);
+  return p;
+}
 
 } // extern "C"
