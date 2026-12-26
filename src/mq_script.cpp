@@ -8,6 +8,9 @@
  *   click <widget> [1|2|3] [x y]   press and release a mouse button
  *   drag <widget> x1 y1 x2 y2      drag with button 1 held
  *   type <widget> <text>           type text
+ *   dialog [<answer>]              answer the open Qt dialog (mq_dialogs.h):
+ *                                  a file, a button, text, a colour, a font;
+ *                                  no answer cancels ("file" is the same)
  *   shot <file.png>                save the top-level windows
  *   dump                           print the widget tree
  *   quit                           exit(0)
@@ -17,6 +20,15 @@
  * labels (x y are then within the object).
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QAbstractButton>
+#include <QInputDialog>
+#include <QColorDialog>
+#include <QFontDialog>
+#include <QKeyEvent>
 #include "private.h"
 #include <QInputMethodEvent>
 #include <cstdio>
@@ -224,6 +236,53 @@ static void run_step (QStringList &steps)
       QAction *act = find_menu_action (path.split ('/'));
       if (!act || !act->isEnabled ()) fprintf (stderr, "script: no menu item: %s\n", qPrintable (path));
       else act->trigger ();
+    } else if (cmd == "dialog" || cmd == "file") {
+      /* the open Qt dialog (include/mq_dialogs.h): answer it, or cancel it
+       * with no answer. A file dialog takes a name (typed into its name
+       * field, as a user would: selectFile needs the list loaded first),
+       * an absolute path or "a" "b" for several; a message box the text
+       * of a button; an input dialog the text; a colour dialog a colour
+       * (#rrggbb, a name); a font dialog "Family,points[,bold][,italic]" */
+      QDialog *dlg = nullptr;
+      if (QWidget *m = QApplication::activeModalWidget ()) dlg = qobject_cast<QDialog *> (m);
+      if (!dlg)
+        for (QWidget *t : QApplication::topLevelWidgets ())
+          if (auto *d = qobject_cast<QDialog *> (t); d && d->isVisible ()) dlg = d;
+      if (!dlg) { fprintf (stderr, "script: no dialog for: %s\n", qPrintable (step)); continue; }
+      QString v = step.section (' ', 1).trimmed ();
+      if (auto *box = qobject_cast<QMessageBox *> (dlg)) {
+        if (v.isEmpty ()) {
+          QKeyEvent esc (MQ_QKeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent (box, &esc);
+        } else {
+          QAbstractButton *hit = nullptr;
+          for (QAbstractButton *b : box->buttons ())
+            if (plain_label (b->text ()).compare (plain_label (v), Qt::CaseInsensitive) == 0) hit = b;
+          if (hit) hit->click ();
+          else fprintf (stderr, "script: no button %s in the message box\n", qPrintable (v));
+        }
+      } else if (v.isEmpty ()) dlg->reject ();
+      else if (auto *fd = qobject_cast<QFileDialog *> (dlg)) {
+        if (QLineEdit *name = fd->findChild<QLineEdit *> ("fileNameEdit")) name->setText (v);
+        else fd->selectFile (v);
+        static_cast<QDialog *> (fd)->accept ();
+      } else if (auto *in = qobject_cast<QInputDialog *> (dlg)) {
+        in->setTextValue (v);
+        in->accept ();
+      } else if (auto *cd = qobject_cast<QColorDialog *> (dlg)) {
+        cd->setCurrentColor (QColor (v));
+        cd->accept ();
+      } else if (auto *fnt = qobject_cast<QFontDialog *> (dlg)) {
+        QStringList f = v.split (',');
+        QFont font (f.value (0).trimmed ());
+        if (f.size () > 1) font.setPointSizeF (f[1].trimmed ().toDouble ());
+        for (int k = 2; k < f.size (); k++) {
+          if (f[k].trimmed () == "bold") font.setWeight (QFont::Bold);
+          if (f[k].trimmed () == "italic") font.setItalic (true);
+        }
+        fnt->setCurrentFont (font);
+        fnt->accept ();
+      } else dlg->accept ();
     } else if (cmd == "shot") {
       mq_save_windows (a.value (0));
     } else if (cmd == "dump") {

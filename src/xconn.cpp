@@ -56,6 +56,13 @@ void watcher ()
   for (;;) {
     s_cv.wait (l, [] { return s_job; });
     s_job = false;
+    /* a cancel meant for the previous watch, sent after its poll() had
+     * already returned (s_watching is cleared only below): left in the
+     * pipe, it would end this watch at once without waking the program,
+     * which then sleeps in select() for good (FOX's dctest, now and then).
+     * Cancels for this watch are sent only once s_watching is set again,
+     * under the same lock */
+    drain (s_cancel[0]);
     std::vector<pollfd> fds = s_fds;
     int timeout = s_timeout;
     s_watching = true;

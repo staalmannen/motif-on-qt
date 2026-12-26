@@ -9,6 +9,7 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
+#include <X11/XKBlib.h>
 
 #include <X11/Xatom.h>
 #include <X11/cursorfont.h>
@@ -133,6 +134,10 @@ static bool x_client_library (const char *file)
     if (!strncmp (base, n, strlen (n))) return true;
   return false;
 }
+/* glibc declares dlopen with __THROWNL (noexcept), musl with nothing */
+#ifndef __THROWNL
+#define __THROWNL
+#endif
 extern "C" void *dlopen (const char *file, int mode) __THROWNL
 {
   if (file && !(mode & RTLD_NOLOAD) && x_client_library (file) && !foreign_caller (__builtin_return_address (0)))
@@ -1122,24 +1127,43 @@ public:
     last_outer = now;
   }
   QRect last_outer;
+  /* the geometry X last reported (or the window was created with): a
+   * ConfigureNotify only when it changes, as from a server. Qt sends a
+   * resize and a move event when a window is first shown; FOX forwards a
+   * child's configure to its target, and a 1x1 child never configured
+   * resized xfi's main window to 1x1. */
+  QRect x_geometry () const
+  {
+    QPoint at = isWindow () ? geometry ().topLeft () : pos ();
+    int b = border_of (id);
+    return QRect (at.x () - b, at.y () - b, width (), height ());
+  }
+  void note_geometry () { cfg_last = x_geometry (); cfg_border = border_of (id); }
+  QRect cfg_last;
+  int cfg_border = -1;
 protected:
   void structure (int type)
   {
-    if (!(mask () & StructureNotifyMask)) return;
     XEvent xe;
     memset (&xe, 0, sizeof xe);
     xe.type = type;
     if (type == ConfigureNotify) {
-      xe.xconfigure.event = id;
-      /* a top-level window: where it is on the screen */
-      QPoint at = isWindow () ? geometry ().topLeft () : pos ();
+      QRect g = x_geometry ();
       int b = border_of (id);
-      xe.xconfigure.x = at.x () - b;
-      xe.xconfigure.y = at.y () - b;
+      if (g == cfg_last && b == cfg_border) return;
+      cfg_last = g;
+      cfg_border = b;
+      if (!(mask () & StructureNotifyMask)) return;
+      xe.xconfigure.event = id;
+      xe.xconfigure.x = g.x ();
+      xe.xconfigure.y = g.y ();
       xe.xconfigure.border_width = b;
-      xe.xconfigure.width = width ();
-      xe.xconfigure.height = height ();
-    } else xe.xmap.event = id;
+      xe.xconfigure.width = g.width ();
+      xe.xconfigure.height = g.height ();
+    } else {
+      if (!(mask () & StructureNotifyMask)) return;
+      xe.xmap.event = id;
+    }
     xe.xany.window = id;
     queue (xe);
   }
@@ -1261,6 +1285,7 @@ static Window create_window (Window parent, int x, int y, unsigned int w, unsign
   int b = pw ? r.border_width : 0;
   qw->setGeometry (x + b, y + b, qMax (1u, w), qMax (1u, h));
   r.qw = qw;
+  qw->note_geometry ();
   r.background = background;
   if (attrs && (valuemask & CWEventMask)) r.event_mask = attrs->event_mask;
   if (attrs && (valuemask & CWCursor) && attrs->cursor) qw->setCursor (cursor_for (attrs->cursor));
@@ -1299,6 +1324,14 @@ static void xwindows_at_exit ()
   QCoreApplication::sendPostedEvents (nullptr, QEvent::DeferredDelete);
   for (QWidget *tl : QApplication::topLevelWidgets ())
     if (MqXWindow::of (tl)) delete tl;
+}
+
+/* Qt statics created later (a QFileDialog's, mq_file_dialog) are
+ * destroyed before an earlier handler runs: registered again then */
+void mq_xwindows_exit_late ()
+{
+  static int registered = 0;
+  if (registered < 64) { registered++; atexit (xwindows_at_exit); }
 }
 
 int XMapWindow (Display * a0_, Window w)
@@ -1987,7 +2020,13 @@ static bool check_event (XEvent *out, const std::function<bool (const XEvent &)>
 {
   if (take_event (out, match)) return true;
   run_qt ();
-  return take_event (out, match);
+  if (take_event (out, match)) return true;
+  /* like XPending: found nothing, so the program may wait next. Running
+   * Qt ended the watch on the connection; FOX looks for events this way
+   * (merging exposes) between XEventsQueued and its select(), which then
+   * slept for good with nothing watching */
+  if (mq_event_queue ().isEmpty ()) mq_connection_idle (true);
+  return false;
 }
 
 /* waits (XIfEvent, XWindowEvent, XMaskEvent) */
@@ -3166,6 +3205,48 @@ KeySym XKeycodeToKeysym (Display * a0_, KeyCode kc, int index)
 
 KeyCode XKeysymToKeycode (Display * a0_, KeySym k) { MQ_FWD (XKeysymToKeycode, a0_, a0_, k); return (KeyCode) (k & 0xff); }
 
+/* ---- the bit of XKB programs use ---------------------------------------
+ * Detectable auto-repeat: a held key sends presses only, no release
+ * between repeats (xfe asks for it). Qt marks the repeats' releases, so
+ * they are dropped once a program has asked (see mq_qt_to_xevent_win). */
+extern "C++" { bool mq_detectable_autorepeat = false; }
+
+Bool XkbSetDetectableAutoRepeat (Display *dpy, Bool detectable, Bool *supported)
+{ MQ_FWD (XkbSetDetectableAutoRepeat, dpy, dpy, detectable, supported);
+  mq_detectable_autorepeat = detectable;
+  if (supported) *supported = True;
+  return detectable;
+}
+
+Bool XkbGetDetectableAutoRepeat (Display *dpy, Bool *supported)
+{ MQ_FWD (XkbGetDetectableAutoRepeat, dpy, dpy, supported);
+  if (supported) *supported = True;
+  return mq_detectable_autorepeat;
+}
+
+Bool XkbLibraryVersion (int *major, int *minor)
+{
+  bool ok = !major || !minor || *major == XkbMajorVersion;
+  if (major) *major = XkbMajorVersion;
+  if (minor) *minor = XkbMinorVersion;
+  return ok;
+}
+
+Bool XkbQueryExtension (Display *dpy, int *opcode, int *event, int *error, int *major, int *minor)
+{ MQ_FWD (XkbQueryExtension, dpy, dpy, opcode, event, error, major, minor);
+  if (opcode) *opcode = 0;
+  if (event) *event = 0;
+  if (error) *error = 0;
+  if (major) *major = XkbMajorVersion;
+  if (minor) *minor = XkbMinorVersion;
+  return True;
+}
+
+KeySym XkbKeycodeToKeysym (Display *dpy, KeyCode kc, int group, int level)
+{ MQ_FWD (XkbKeycodeToKeysym, dpy, dpy, kc, group, level);
+  return group == 0 ? XKeycodeToKeysym (dpy, kc, level) : NoSymbol;
+}
+
 int XLookupString (XKeyEvent *e, char *buf, int n, KeySym *keysym, XComposeStatus *)
 {
   KeySym k = e->keycode;
@@ -3390,6 +3471,7 @@ static Region mq_region_sync (Region g)
   g->extents = n ? XRegionBox { (short) b.x (), (short) (b.x () + b.width ()), (short) b.y (), (short) (b.y () + b.height ()) } : XRegionBox { 0, 0, 0, 0 };
   return g;
 }
+QRegion mq_region_qt (Region r) { return r ? r->r : QRegion (); }
 Region mq_region_for (const QRect &r) { auto *g = new _XRegion; g->r = QRegion (r); return mq_region_sync (g); }
 void mq_region_free (Region r) { delete r; }
 

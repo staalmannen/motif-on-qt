@@ -223,6 +223,10 @@ Things that cost time once; check here before debugging something similar.
 - `XListFonts` with a core-font pattern must list real XLFD names with
   sizes: FLTK picks a size from the list, and an echoed pattern gave it
   the smallest. `core_font_names` generates the usual 75/100 dpi set.
+- Key and crossing events need `x_root`/`y_root` (and crossing events
+  their root, state and same_screen) like button and motion events: FLTK
+  places tooltips at `Fl::event_x_root()`, which an Enter event sets; they
+  showed in the screen's corner.
 - Static C++ objects in the program (FLTK's built-in pixmaps) free X
   resources from their destructors at exit, after function-local static
   tables in our library were destroyed. Those tables are allocated once
@@ -242,6 +246,14 @@ Things that cost time once; check here before debugging something similar.
 - Window properties keep their type and format: `XGetWindowProperty`
   reported everything as 8-bit STRING with the length in bytes, which
   broke anything reading back WINDOW, ATOM or CARDINAL lists.
+- FOX sleeps in `select()` on the connection with no timeout, like XForms,
+  and between `XEventsQueued` and that `select()` it repaints, merging
+  exposes with `XCheckWindowEvent`. Every call that runs Qt ends the
+  watch on the connection (xconn.cpp), so one that finds nothing must
+  start it again, as `XPending` does; otherwise the program sleeps for
+  good. Also: a cancel sent just after a watch's `poll()` returned stayed
+  in the cancel pipe and ended the next watch without a wake-up. Both
+  showed only now and then, mostly with tests run in parallel.
 - Xvfb has only 75 dpi bitmap fonts, so real FOX gets a 12-pixel Helvetica
   for its 9 point at 100 dpi request; ours scales to 12.5. A size apart in
   screenshots is that, not a bug.
@@ -288,3 +300,58 @@ Things that cost time once; check here before debugging something similar.
   without a window id (use `-window root` and trim).
 - A flat PDF outline from LibreOffice HTML export is not a nested outline;
   `tests/mkpdf-outline.py` writes one.
+
+## Lessons from Xft (for FOX and xfe)
+
+- xfe refuses a FOX built without Xft, so Xft is part of the library
+  (`src/xft.cpp`, with `-lXft`, `xft.pc`, `xrender.pc`). Patterns, matching
+  and font lists are the real fontconfig's; Qt loads the very file
+  fontconfig matched (`QFontDatabase::addApplicationFont`), so faces and
+  sizes are Xft's.
+- Xft's `height` is the face's line spacing and can be smaller than
+  `ascent + descent`; ascent and descent are rounded up.
+- The default DPI comes from the screen (`DisplayHeight / DisplayHeightMM`),
+  as in Xft: point sizes then differ by display, as they do on X.
+- Advances are whole pixels, laid out glyph by glyph, so what
+  `XftTextExtents*` says is where `XftDrawString*` puts the glyphs.
+
+## Lessons from xfe
+
+- ConfigureNotify only when a window's geometry changes, never for
+  creating or mapping it, as from a real server. Qt sends a resize and a
+  move event when a window is first shown; FOX passes a child's
+  SEL_CONFIGURE on to its target, and a never-configured 1x1 child told
+  xfi's main window it was 1x1 (the window stayed white, its children one
+  pixel wide). Each window keeps the geometry X last reported.
+- xfe calls `XkbSetDetectableAutoRepeat`: a held key then sends presses
+  only. Qt marks the auto-repeat releases, which are dropped once a program
+  asks. The genuine XKBlib.h, XKB.h and XKBstr.h are in `include/` (xfe
+  found the system's before).
+- xfe's built-in terminal (st) draws glyph by glyph with
+  `XftDrawGlyphFontSpec` and opens fonts from XLFD names with
+  `XftXlfdParse`.
+
+## Lessons from Qt dialogs for FOX and FLTK
+
+- Dialogs are made on the heap, parented to the program's window: a
+  program that exits inside one (a timer, a callback calling exit) has its
+  windows deleted at exit with their children, and a dialog on the stack
+  was freed a second time ("double free" in FLTK's message demo).
+- FLTK's `take_focus()` maps a window that was never shown (X11 focus needs
+  a mapped window): a toolkit's own dialog code must hand over to Qt before
+  anything in it touches focus, or its empty window shows behind Qt's.
+- FOX's `FXFontSelector::setFontSelection` clamps every slant above
+  `ReverseOblique` (1) to it, so Italic (8) cannot go back through it;
+  fox-made-qt keeps the Qt choice beside the dialog instead.
+
+- `include/mq_dialogs.h` is the C door to Qt's dialogs for toolkits that
+  draw their own widgets; the toolkit side is a replacement of one of its
+  source files (fox-made-qt's and fltk-made-qt's `qt/`), not a patch.
+- A QFileDialog creates Qt statics (OpenGL context thread storage) whose
+  destructors run before an exit handler registered earlier: deleting our
+  windows at exit then crashed. `mq_xwindows_exit_late` registers the
+  handler again after each dialog.
+- `QFileDialog::selectFile` does nothing until the file list has loaded
+  (a thread fills it); the script's `file` step types into the name field
+  (`fileNameEdit`) instead, as a user does.
+

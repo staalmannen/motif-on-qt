@@ -294,6 +294,8 @@ Widget mq_widget_for_window (Window win);
 class QImage *mq_window_image (Window win, bool create = true);
 void mq_window_resize (Window win, int w, int h);
 void mq_window_flush (Window win);
+QRegion mq_region_qt (Region r);
+extern bool mq_detectable_autorepeat;   /* XkbSetDetectableAutoRepeat */   /* an Xlib region as Qt's */
 unsigned long mq_pixel (const QColor &c);
 QColor mq_color (unsigned long pixel);
 QPixmap mq_pixmap_qt (Pixmap p);

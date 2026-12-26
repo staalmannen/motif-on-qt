@@ -41,6 +41,18 @@ target_link_libraries (xawfaces PRIVATE Xaw7 Xmu)
 set_tests_properties (xawfaces PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIFQT_AUTOQUIT=10000")
 motif_program (xlib_test ${CMAKE_SOURCE_DIR}/tests/xlib.c)
 set_tests_properties (xlib_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+motif_program (qtdialogs_test ${CMAKE_SOURCE_DIR}/tests/qtdialogs.c)
+set (QD_DIR "${CMAKE_BINARY_DIR}/qtdialogs-dir")
+file (MAKE_DIRECTORY "${QD_DIR}")
+file (TOUCH "${QD_DIR}/a.txt" "${QD_DIR}/b.txt")
+set_tests_properties (qtdialogs_test PROPERTIES TIMEOUT 30 ENVIRONMENT
+  "QT_QPA_PLATFORM=offscreen;QTDIALOGS_DIR=${QD_DIR};MOTIFQT_SCRIPT=wait 500\\;file b.txt\\;wait 400\\;file \"a.txt\" \"b.txt\"\\;wait 400\\;file new.dat\\;wait 400\\;file other.dat\\;wait 400\\;file\\;wait 400\\;dialog don't save\\;wait 400\\;dialog\\;wait 400\\;dialog Ada Lovelace\\;wait 400\\;dialog\\;wait 400\\;dialog #123456\\;wait 400\\;dialog DejaVu Sans Mono,14,bold,italic")
+if (MQ_XFT)
+  motif_program (xft_test ${CMAKE_SOURCE_DIR}/tests/xft.c)
+  target_include_directories (xft_test PRIVATE ${MQ_FC_INCLUDE_DIRS})
+  target_link_libraries (xft_test PRIVATE Xft)
+  set_tests_properties (xft_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+endif ()
 
 # XView and XForms programs, linked the way their Makefiles do
 motif_program (xforms_hello ${CMAKE_SOURCE_DIR}/examples/xforms_hello.c)
