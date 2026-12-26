@@ -1326,6 +1326,14 @@ static void xwindows_at_exit ()
     if (MqXWindow::of (tl)) delete tl;
 }
 
+/* Qt statics created later (a QFileDialog's, mq_file_dialog) are
+ * destroyed before an earlier handler runs: registered again then */
+void mq_xwindows_exit_late ()
+{
+  static int registered = 0;
+  if (registered < 64) { registered++; atexit (xwindows_at_exit); }
+}
+
 int XMapWindow (Display * a0_, Window w)
 { MQ_FWD (XMapWindow, a0_, a0_, w);
   if (Widget wd = mq_widget_for_window (w)) {

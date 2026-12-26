@@ -8,6 +8,8 @@
  *   click <widget> [1|2|3] [x y]   press and release a mouse button
  *   drag <widget> x1 y1 x2 y2      drag with button 1 held
  *   type <widget> <text>           type text
+ *   file [<path>]                  choose a path in the open Qt file dialog
+ *                                  and accept it (no path: cancel)
  *   shot <file.png>                save the top-level windows
  *   dump                           print the widget tree
  *   quit                           exit(0)
@@ -17,6 +19,9 @@
  * labels (x y are then within the object).
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QLineEdit>
 #include "private.h"
 #include <QInputMethodEvent>
 #include <cstdio>
@@ -224,6 +229,23 @@ static void run_step (QStringList &steps)
       QAction *act = find_menu_action (path.split ('/'));
       if (!act || !act->isEnabled ()) fprintf (stderr, "script: no menu item: %s\n", qPrintable (path));
       else act->trigger ();
+    } else if (cmd == "file") {
+      /* the open Qt file dialog (mq_file_dialog): choose a path and
+       * accept, or cancel without one */
+      QFileDialog *fd = nullptr;
+      for (QWidget *t : QApplication::topLevelWidgets ())
+        if (auto *d = qobject_cast<QFileDialog *> (t); d && d->isVisible ()) fd = d;
+      if (!fd) { fprintf (stderr, "script: no file dialog for: %s\n", qPrintable (step)); continue; }
+      QString path = step.section (' ', 1).trimmed ();
+      if (path.isEmpty ()) fd->reject ();
+      else {
+        /* typed into the name field, as a user would (selectFile needs
+         * the list loaded first): a name in the shown directory, an
+         * absolute path, or "a" "b" for several */
+        if (QLineEdit *name = fd->findChild<QLineEdit *> ("fileNameEdit")) name->setText (path);
+        else fd->selectFile (path);
+        static_cast<QDialog *> (fd)->accept ();
+      }
     } else if (cmd == "shot") {
       mq_save_windows (a.value (0));
     } else if (cmd == "dump") {

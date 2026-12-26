@@ -330,3 +330,17 @@ Things that cost time once; check here before debugging something similar.
 - xfe's built-in terminal (st) draws glyph by glyph with
   `XftDrawGlyphFontSpec` and opens fonts from XLFD names with
   `XftXlfdParse`.
+
+## Lessons from Qt dialogs for FOX and FLTK
+
+- `include/mq_dialogs.h` is the C door to Qt's dialogs for toolkits that
+  draw their own widgets; the toolkit side is a replacement of one of its
+  source files (fox-made-qt's and fltk-made-qt's `qt/`), not a patch.
+- A QFileDialog creates Qt statics (OpenGL context thread storage) whose
+  destructors run before an exit handler registered earlier: deleting our
+  windows at exit then crashed. `mq_xwindows_exit_late` registers the
+  handler again after each dialog.
+- `QFileDialog::selectFile` does nothing until the file list has loaded
+  (a thread fills it); the script's `file` step types into the name field
+  (`fileNameEdit`) instead, as a user does.
+
