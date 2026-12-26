@@ -333,6 +333,14 @@ Things that cost time once; check here before debugging something similar.
 
 ## Lessons from Qt dialogs for FOX and FLTK
 
+- Qt's per-thread OpenGL context storage, read by every QWindow's
+  destructor, is made on first use; a tooltip or dialog painting first made
+  it after our exit handler was registered, so it was gone when our
+  windows were deleted at exit. It is now made before the handler is
+  registered (`XMapWindow`).
+- `QToolTip::hideText` only starts a delayed hide that a toolkit's loop may
+  never reach: the tooltip label is hidden directly.
+
 - Dialogs are made on the heap, parented to the program's window: a
   program that exits inside one (a timer, a callback calling exit) has its
   windows deleted at exit with their children, and a dialog on the stack
