@@ -44,6 +44,13 @@ int main (int argc, char **argv)
   CHECK (r && !strcmp (r, want));
   free (r);
 
+  /* existing or new, with our button text */
+  mq_file_dialog_accept_label ("Use File");
+  r = mq_file_dialog (dpy, w, MQ_FILE_ANY, "Any", dir, NULL, NULL);
+  snprintf (want, sizeof want, "%s/other.dat", dir);
+  CHECK (r && !strcmp (r, want));
+  free (r);
+
   /* cancelled */
   CHECK (!mq_file_dialog (dpy, w, MQ_FILE_OPEN, "Cancel", dir, NULL, NULL));
   XCloseDisplay (dpy);

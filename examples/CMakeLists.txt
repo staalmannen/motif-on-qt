@@ -46,7 +46,7 @@ set (QD_DIR "${CMAKE_BINARY_DIR}/qtdialogs-dir")
 file (MAKE_DIRECTORY "${QD_DIR}")
 file (TOUCH "${QD_DIR}/a.txt" "${QD_DIR}/b.txt")
 set_tests_properties (qtdialogs_test PROPERTIES TIMEOUT 30 ENVIRONMENT
-  "QT_QPA_PLATFORM=offscreen;QTDIALOGS_DIR=${QD_DIR};MOTIFQT_SCRIPT=wait 500\\;file b.txt\\;wait 400\\;file \"a.txt\" \"b.txt\"\\;wait 400\\;file new.dat\\;wait 400\\;file")
+  "QT_QPA_PLATFORM=offscreen;QTDIALOGS_DIR=${QD_DIR};MOTIFQT_SCRIPT=wait 500\\;file b.txt\\;wait 400\\;file \"a.txt\" \"b.txt\"\\;wait 400\\;file new.dat\\;wait 400\\;file other.dat\\;wait 400\\;file")
 if (MQ_XFT)
   motif_program (xft_test ${CMAKE_SOURCE_DIR}/tests/xft.c)
   target_include_directories (xft_test PRIVATE ${MQ_FC_INCLUDE_DIRS})

@@ -10,6 +10,13 @@
 QWidget *mq_window_qwidget (Window win);
 extern "C" void mq_xwindows_exit_late ();
 
+static QString s_accept_label;
+
+extern "C" void mq_file_dialog_accept_label (const char *label)
+{
+  s_accept_label = label ? QString::fromUtf8 (label) : QString ();
+}
+
 extern "C" char *mq_file_dialog (Display *, Window parent, int mode, const char *title,
                                  const char *start, const char *filters, int *filter)
 {
@@ -21,10 +28,15 @@ extern "C" char *mq_file_dialog (Display *, Window parent, int mode, const char 
   switch (mode & MQ_FILE_MODE_MASK) {
   case MQ_FILE_OPEN_MANY: d.setFileMode (QFileDialog::ExistingFiles); break;
   case MQ_FILE_SAVE: d.setFileMode (QFileDialog::AnyFile); d.setAcceptMode (QFileDialog::AcceptSave); break;
+  case MQ_FILE_ANY: d.setFileMode (QFileDialog::AnyFile); break;
   case MQ_FILE_DIRECTORY: d.setFileMode (QFileDialog::Directory); d.setOption (QFileDialog::ShowDirsOnly); break;
   default: d.setFileMode (QFileDialog::ExistingFile); break;
   }
   /* the toolkits' own dialogs never asked; programs ask themselves */
+  if (!s_accept_label.isEmpty ()) {
+    d.setLabelText (QFileDialog::Accept, s_accept_label);
+    s_accept_label.clear ();
+  }
   if (!(mode & MQ_FILE_CONFIRM_OVERWRITE)) d.setOption (QFileDialog::DontConfirmOverwrite);
   if (mode & MQ_FILE_SHOW_HIDDEN) d.setFilter (d.filter () | QDir::Hidden);
 

@@ -17,6 +17,7 @@ enum {
   MQ_FILE_OPEN_MANY = 1,      /* one or more existing files */
   MQ_FILE_SAVE = 2,           /* a file name to write */
   MQ_FILE_DIRECTORY = 3,      /* an existing directory */
+  MQ_FILE_ANY = 4,            /* one file, existing or new, to open */
   MQ_FILE_MODE_MASK = 0xff,
   MQ_FILE_CONFIRM_OVERWRITE = 0x100,   /* save: ask before replacing a file */
   MQ_FILE_SHOW_HIDDEN = 0x200          /* list dot files */
@@ -33,6 +34,10 @@ enum {
  * '\0' after the last; NULL if the user cancelled. Free it with free(). */
 char *mq_file_dialog (Display *dpy, Window parent, int mode, const char *title,
                       const char *start, const char *filters, int *filter);
+
+/* The accept button's text for the next mq_file_dialog only (NULL: Qt's
+ * "Open" or "Save"), in UTF-8 */
+void mq_file_dialog_accept_label (const char *label);
 
 /* Whether toolkits should use these dialogs: 1 unless the environment
  * asks for the toolkits' own (MOTIFQT_TOOLKIT_DIALOGS=1) */
