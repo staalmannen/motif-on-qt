@@ -86,6 +86,25 @@ int main (void)
     XDestroyImage (im);
   }
   CHECK (ti[0] != ti[1]);
+
+  /* the focus frame, tool bar handle, size grip and separator each draw
+     something on a plain background */
+  int kinds[] = { MQ_STYLE_FOCUS_RECT, MQ_STYLE_TOOLBAR_HANDLE, MQ_STYLE_SIZE_GRIP, MQ_STYLE_SEPARATOR };
+  for (int k = 0; k < 4; k++) {
+    XFillRectangle (dpy, sl, gc, 0, 0, 200, 30);
+    im = XGetImage (dpy, sl, 0, 0, 40, 30, AllPlanes, ZPixmap);
+    unsigned before = 0;
+    for (int yy = 0; yy < 30; yy++) for (int xx = 0; xx < 40; xx++) before += px (im, xx, yy) & 0xff;
+    XDestroyImage (im);
+    mq_style_draw (dpy, sl, gc, kinds[k], 0, 2, 2, kinds[k] == MQ_STYLE_FOCUS_RECT || kinds[k] == MQ_STYLE_SIZE_GRIP ? 30 : 8, 24, -1);
+    im = XGetImage (dpy, sl, 0, 0, 40, 30, AllPlanes, ZPixmap);
+    CHECK (im);
+    unsigned after = 0;
+    for (int yy = 0; yy < 30; yy++) for (int xx = 0; xx < 40; xx++) after += px (im, xx, yy) & 0xff;
+    XDestroyImage (im);
+    if (before == after) fprintf (stderr, "kind %d drew nothing\n", kinds[k]);
+    CHECK (before != after);
+  }
   printf ("ok\n");
   return 0;
 }

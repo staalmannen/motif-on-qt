@@ -4076,6 +4076,32 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     st->drawControl (QStyle::CE_MenuBarEmptyArea, &o, &p, nullptr);
     break;
   }
+  case MQ_STYLE_FOCUS_RECT: {
+    QStyleOptionFocusRect o;
+    o.rect = r; o.state = s | QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange; o.palette = pal;
+    o.backgroundColor = pal.color (QPalette::Window);
+    st->drawPrimitive (QStyle::PE_FrameFocusRect, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_TOOLBAR_HANDLE:
+  case MQ_STYLE_SEPARATOR: {
+    QStyleOption o;
+    o.rect = r; o.palette = pal;
+    /* Qt's flag names the tool bar's orientation: a horizontal tool bar
+       has a vertical grip and vertical separators */
+    o.state = s | (r.height () > r.width () ? QStyle::State_Horizontal : QStyle::State_None);
+    if (kind == MQ_STYLE_TOOLBAR_HANDLE)
+      st->drawPrimitive (QStyle::PE_IndicatorToolBarHandle, &o, &p, nullptr);
+    else
+      st->drawPrimitive (QStyle::PE_IndicatorToolBarSeparator, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_SIZE_GRIP: {
+    QStyleOptionSizeGrip o;
+    o.rect = r; o.state = s; o.palette = pal; o.corner = Qt::BottomRightCorner;
+    st->drawControl (QStyle::CE_SizeGrip, &o, &p, nullptr);
+    break;
+  }
   case MQ_STYLE_MENU_BAR_ITEM: {
     /* only the item: the bar behind it is the caller's (MQ_STYLE_MENU_BAR
        over the whole bar; per title, styles' bottom lines would break up) */

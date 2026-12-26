@@ -35,8 +35,12 @@ enum {
   MQ_STYLE_TAB_RIGHT,
   MQ_STYLE_TAB_PANE,       /* the frame of a tab widget's pages */
   MQ_STYLE_HEADER,         /* a column or row header section (MQ_STYLE_SUNKEN pressed) */
-  MQ_STYLE_MENU_BAR_ITEM   /* a menu bar title's background, no text (MQ_STYLE_ON: its
+  MQ_STYLE_MENU_BAR_ITEM,  /* a menu bar title's background, no text (MQ_STYLE_ON: its
                               menu is open; MQ_STYLE_HOVER: under the pointer) */
+  MQ_STYLE_FOCUS_RECT,     /* the keyboard focus frame around a widget's contents */
+  MQ_STYLE_TOOLBAR_HANDLE, /* a tool bar's grip (vertical grip when taller than wide) */
+  MQ_STYLE_SIZE_GRIP,      /* a window's resize corner (bottom right) */
+  MQ_STYLE_SEPARATOR       /* a separator line (vertical when taller than wide) */
 };
 
 /* state */
