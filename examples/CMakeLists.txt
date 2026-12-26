@@ -47,6 +47,9 @@ file (MAKE_DIRECTORY "${QD_DIR}")
 file (TOUCH "${QD_DIR}/a.txt" "${QD_DIR}/b.txt")
 set_tests_properties (qtdialogs_test PROPERTIES TIMEOUT 30 ENVIRONMENT
   "QT_QPA_PLATFORM=offscreen;QTDIALOGS_DIR=${QD_DIR};MOTIFQT_SCRIPT=wait 500\\;file b.txt\\;wait 400\\;file \"a.txt\" \"b.txt\"\\;wait 400\\;file new.dat\\;wait 400\\;file other.dat\\;wait 400\\;file\\;wait 400\\;dialog don't save\\;wait 400\\;dialog\\;wait 400\\;dialog Ada Lovelace\\;wait 400\\;dialog\\;wait 400\\;dialog #123456\\;wait 400\\;dialog DejaVu Sans Mono,14,bold,italic")
+motif_program (qtmenus_test ${CMAKE_SOURCE_DIR}/tests/qtmenus.c)
+set_tests_properties (qtmenus_test PROPERTIES TIMEOUT 30 ENVIRONMENT
+  "QT_QPA_PLATFORM=offscreen;MOTIFQT_SCRIPT=wait 500\\;popup cut\\;wait 300\\;popup Insert/Date\\;wait 300\\;popup\\;wait 300\\;key Left\\;wait 300\\;pointer 60 10")
 if (MQ_XFT)
   motif_program (xft_test ${CMAKE_SOURCE_DIR}/tests/xft.c)
   target_include_directories (xft_test PRIVATE ${MQ_FC_INCLUDE_DIRS})

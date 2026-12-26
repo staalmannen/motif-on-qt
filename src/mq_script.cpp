@@ -21,6 +21,8 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include <QFileDialog>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QFileInfo>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -96,6 +98,7 @@ static QWidget *find_widget (const QString &spec)
 
 static QWidget *focus_target ()
 {
+  if (QWidget *p = QApplication::activePopupWidget ()) return p;   /* an open menu has the keyboard */
   if (QWidget *f = QApplication::focusWidget ()) return f;
   if (QWidget *a = QApplication::activeWindow ()) return a;
   for (QWidget *t : QApplication::topLevelWidgets ()) if (t->isVisible () && !qobject_cast<QMenu *> (t)) return t;
@@ -157,7 +160,7 @@ static void run_step (QStringList &steps)
     /* input may open a modal loop (a dialog the program runs until it is
      * closed, as NEdit's Open does): the rest of the script is scheduled
      * first, so it goes on inside that loop */
-    if (cmd == "key" || cmd == "click" || cmd == "type" || cmd == "drag" || cmd == "menu") {
+    if (cmd == "key" || cmd == "click" || cmd == "type" || cmd == "drag" || cmd == "menu" || cmd == "popup") {
       QStringList rest = steps;
       steps.clear ();
       QTimer::singleShot (0, qApp, [rest] () mutable { run_step (rest); });
@@ -180,14 +183,18 @@ static void run_step (QStringList &steps)
       }
       if (!handled) send_keys (t, seq);
     } else if (cmd == "click") {
-      QWidget *t = find_widget (a.value (0));
+      /* "click screen <button> x y": whatever window is at x y on the
+       * screen (toolkits drawing their own widgets have no Qt ones) */
+      bool screen = a.value (0) == "screen" && a.size () > 3;
+      QWidget *t = screen ? QApplication::widgetAt (QPoint (a[2].toInt (), a[3].toInt ())) : find_widget (a.value (0));
       QRect drawn;
-      if (!t) t = find_drawn (a.value (0), &drawn);
+      if (!t && !screen) t = find_drawn (a.value (0), &drawn);
       if (!t) { fprintf (stderr, "script: no widget for: %s\n", qPrintable (step)); continue; }
       int b = a.size () > 1 ? a[1].toInt () : 1;
       Qt::MouseButton button = b == 3 ? Qt::RightButton : b == 2 ? Qt::MiddleButton : Qt::LeftButton;
       QRect area = drawn.isNull () ? t->rect () : drawn;
-      QPointF pos = a.size () > 3 ? QPointF (area.x () + a[2].toInt (), area.y () + a[3].toInt ()) : QPointF (area.center ());
+      QPointF pos = screen ? QPointF (t->mapFromGlobal (QPoint (a[2].toInt (), a[3].toInt ())))
+                  : a.size () > 3 ? QPointF (area.x () + a[2].toInt (), area.y () + a[3].toInt ()) : QPointF (area.center ());
       QPointF global = t->mapToGlobal (pos);
       /* the pointer gets there first, as a real click's does (toolkits
        * that track the object under the pointer, XForms, need it) */
@@ -236,6 +243,40 @@ static void run_step (QStringList &steps)
       QAction *act = find_menu_action (path.split ('/'));
       if (!act || !act->isEnabled ()) fprintf (stderr, "script: no menu item: %s\n", qPrintable (path));
       else act->trigger ();
+    } else if (cmd == "pointer") {
+      /* the pointer moves to x y on the screen, over the open popup menu
+       * (a menu bar's other title, include/mq_menus.h) or the window under it */
+      QPoint g (a.value (0).toInt (), a.value (1).toInt ());
+      QWidget *t = QApplication::activePopupWidget ();
+      if (!t) t = QApplication::widgetAt (g);
+      if (!t) { fprintf (stderr, "script: nothing under the pointer\n"); continue; }
+      QMouseEvent e (QEvent::MouseMove, QPointF (t->mapFromGlobal (g)), QPointF (g), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+      QApplication::sendEvent (t, &e);
+    } else if (cmd == "popup") {
+      /* the open popup menu (include/mq_menus.h, FOX's and FLTK's): the
+       * item by its labels through submenus (Edit/Copy), shortcut text and
+       * mnemonic markers ignored; no path closes it */
+      QString path = step.mid (5).trimmed ();
+      QMenu *menu = qobject_cast<QMenu *> (QApplication::activePopupWidget ());
+      while (menu && qobject_cast<QMenu *> (menu->parentWidget ())
+             && !menu->parentWidget ()->isHidden () && menu->parentWidget () != menu)
+        menu = qobject_cast<QMenu *> (menu->parentWidget ());   /* from a submenu up to the top */
+      if (!menu) fprintf (stderr, "script: no popup menu\n");
+      else if (path.isEmpty ()) menu->close ();
+      else {
+        QAction *found = nullptr;
+        QList<QAction *> level = menu->actions ();
+        for (const QString &part : path.split ('/')) {
+          found = nullptr;
+          for (QAction *act : level)
+            if (!plain_label (act->text ().section ('\t', 0, 0)).compare (plain_label (part), Qt::CaseInsensitive)) { found = act; break; }
+          if (!found) break;
+          if (found->menu ()) level = found->menu ()->actions ();
+        }
+        if (!found || !found->isEnabled () || found->menu ())
+          fprintf (stderr, "script: no menu item: %s\n", qPrintable (path));
+        else found->trigger ();
+      }
     } else if (cmd == "dialog" || cmd == "file") {
       /* the open Qt dialog (include/mq_dialogs.h): answer it, or cancel it
        * with no answer. A file dialog takes a name (typed into its name

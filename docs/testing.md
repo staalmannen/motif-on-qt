@@ -30,7 +30,12 @@ pixels stay on the root window).
 - `MOTIFQT_DUMP=1` prints the Qt widget tree with Motif names and classes
 - `MOTIFQT_SCRIPT="wait 1500; click find; type text hello; key text Return;
   shot out.png; quit"` - steps: `wait <ms>`, `key [<widget>] <keys>`
-  (QKeySequence syntax), `click <widget> [button] [x y]`,
+  (QKeySequence syntax), `click <widget> [button] [x y]` (`click screen
+  <button> x y` clicks whatever window is there, for toolkits that draw
+  their own widgets), `popup [<item/path>]` (chooses in the open Qt popup
+  menu of `include/mq_menus.h`, FOX's and FLTK's; no path closes it),
+  `pointer x y` (moves the pointer over the open menu, onto a menu bar's
+  other title),
   `drag <widget> x1 y1 x2 y2`, `menu File/Open...` (a menu bar item by its
   labels), `type <widget> <text>`, `preedit <widget> <text>`
   and `commit <widget> <text>` (input method events), `dialog [<answer>]`

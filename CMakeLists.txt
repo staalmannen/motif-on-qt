@@ -33,6 +33,7 @@ set (MQ_SOURCES
   src/xt_selection.cpp
   src/mq_script.cpp
   src/mq_dialogs.cpp
+  src/mq_menus.cpp
   src/xt_foreign.cpp
   src/xaw_qt.cpp
   src/xpm.cpp
