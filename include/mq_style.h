@@ -23,7 +23,12 @@ enum {
   MQ_STYLE_RADIO,          /* a radio button indicator */
   MQ_STYLE_GROUP_FRAME,    /* a group box's frame */
   MQ_STYLE_MENU_BAR,       /* a menu bar's background */
-  MQ_STYLE_PROGRESS_GROOVE /* a progress bar / slider trough */
+  MQ_STYLE_PROGRESS_GROOVE, /* a progress bar / slider trough */
+  MQ_STYLE_ARROW_UP,       /* an arrow (as on spin and scroll buttons), no button */
+  MQ_STYLE_ARROW_DOWN,
+  MQ_STYLE_ARROW_LEFT,
+  MQ_STYLE_ARROW_RIGHT,
+  MQ_STYLE_COMBO           /* a (not editable) combo box: button face with its drop-down arrow */
 };
 
 /* state */
@@ -51,6 +56,16 @@ void mq_style_draw (Display *dpy, Drawable d, GC gc, int kind, int state,
 enum { MQ_SCROLL_SUB_LINE = 1, MQ_SCROLL_ADD_LINE, MQ_SCROLL_THUMB, MQ_SCROLL_SUB_PAGE, MQ_SCROLL_ADD_PAGE };
 void mq_style_draw_scrollbar (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
                               int vertical, int thumb_pos, int thumb_len, int pressed, int state);
+
+/* A slider (groove and handle) in the rectangle, drawn by Qt's style
+ * with the handle's centre at handle_center pixels from the start (x or
+ * y) where the toolkit has it. ticks: 0 none, 1 above/left, 2 below/right,
+ * 3 both. pressed: the handle is held. */
+void mq_style_draw_slider (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
+                           int vertical, int handle_center, int ticks, int pressed, int state);
+
+/* The rectangle a combo box face (MQ_STYLE_COMBO) leaves for its text */
+void mq_style_combo_text_rect (int x, int y, int width, int height, int *rx, int *ry, int *rw, int *rh);
 
 /* Qt's scroll bar width */
 int mq_style_scrollbar_extent (void);

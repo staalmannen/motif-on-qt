@@ -50,6 +50,19 @@ int main (void)
   CHECK (thumb != groove);
   CHECK (px (im, 7, 100) == groove);
   XDestroyImage (im);
+  /* a slider: the handle follows the toolkit's centre */
+  Pixmap sl = XCreatePixmap (dpy, DefaultRootWindow (dpy), 200, 30, DefaultDepth (dpy, scr));
+  unsigned at50[2], at150[2];
+  for (int i = 0; i < 2; i++) {
+    XFillRectangle (dpy, sl, gc, 0, 0, 200, 30);
+    mq_style_draw_slider (dpy, sl, gc, 0, 0, 200, 30, 0, i ? 150 : 50, 0, 0, 0);
+    im = XGetImage (dpy, sl, 0, 0, 200, 30, AllPlanes, ZPixmap);
+    CHECK (im);
+    at50[i] = px (im, 50, 15); at150[i] = px (im, 150, 15);
+    XDestroyImage (im);
+  }
+  CHECK (at50[0] != at50[1]);
+  CHECK (at150[0] != at150[1]);
   printf ("ok\n");
   return 0;
 }

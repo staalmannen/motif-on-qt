@@ -3986,6 +3986,7 @@ int XChangeActivePointerGrab (Display *, unsigned int, Cursor, Time) { return 1;
 /* ---------- Qt's style for toolkits' own drawing (include/mq_style.h) ---------- */
 #include <QStyle>
 #include <QStyleOption>
+#include <QSlider>
 #include <QApplication>
 #include "mq_style.h"
 
@@ -4081,6 +4082,26 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     st->drawPrimitive (kind == MQ_STYLE_CHECK ? QStyle::PE_IndicatorCheckBox : QStyle::PE_IndicatorRadioButton, &o, &p, nullptr);
     break;
   }
+  case MQ_STYLE_ARROW_UP:
+  case MQ_STYLE_ARROW_DOWN:
+  case MQ_STYLE_ARROW_LEFT:
+  case MQ_STYLE_ARROW_RIGHT: {
+    QStyleOption o;
+    o.rect = r; o.state = s; o.palette = pal;
+    static const QStyle::PrimitiveElement pe[] = { QStyle::PE_IndicatorArrowUp, QStyle::PE_IndicatorArrowDown,
+                                                   QStyle::PE_IndicatorArrowLeft, QStyle::PE_IndicatorArrowRight };
+    st->drawPrimitive (pe[kind - MQ_STYLE_ARROW_UP], &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_COMBO: {
+    QStyleOptionComboBox o;
+    o.rect = QRect (0, 0, w, h); o.state = s; o.palette = pal; o.editable = false; o.frame = true;
+    o.subControls = QStyle::SC_All;
+    if (state & MQ_STYLE_SUNKEN) o.activeSubControls = QStyle::SC_ComboBoxArrow;
+    p.translate (x, y);   /* complex controls lay out from (0, 0) */
+    st->drawComplexControl (QStyle::CC_ComboBox, &o, &p, nullptr);
+    break;
+  }
   case MQ_STYLE_PROGRESS_GROOVE: {
     QStyleOptionProgressBar o;
     o.rect = r; o.state = s; o.palette = pal; o.minimum = 0; o.maximum = 100; o.progress = 0;
@@ -4137,6 +4158,64 @@ extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, in
   }
   if (pressed) o.state |= QStyle::State_Sunken;
   st->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_slider (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                      int vertical, int center, int ticks, int pressed, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyleOptionSlider o;
+  p.translate (x, y);
+  o.rect = QRect (0, 0, w, h);
+  o.palette = QApplication::palette ();
+  o.orientation = vertical ? Qt::Vertical : Qt::Horizontal;
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  if (state & MQ_STYLE_FOCUS) o.state |= QStyle::State_HasFocus;
+  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+  o.tickPosition = ticks == 1 ? QSlider::TicksAbove : ticks == 2 ? QSlider::TicksBelow
+                 : ticks == 3 ? QSlider::TicksBothSides : QSlider::NoTicks;
+  if (ticks) o.subControls |= QStyle::SC_SliderTickmarks;
+  /* where Qt puts the handle at both ends: place it so its centre is the
+   * toolkit's */
+  const int range = 10000;
+  o.minimum = 0; o.maximum = range; o.singleStep = 1; o.pageStep = range / 10;
+  o.tickInterval = range / 10;
+  o.sliderPosition = o.sliderValue = 0;
+  QRect h0 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr);
+  o.sliderPosition = o.sliderValue = range;
+  QRect h1 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr);
+  /* Qt's vertical sliders run bottom to top unless upsideDown */
+  if (vertical) o.upsideDown = true, o.sliderPosition = o.sliderValue = range,
+                h1 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr),
+                o.sliderPosition = o.sliderValue = 0,
+                h0 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr);
+  double c0 = vertical ? h0.center ().y () : h0.center ().x ();
+  double c1 = vertical ? h1.center ().y () : h1.center ().x ();
+  int v = c1 != c0 ? qRound ((center - c0) / (c1 - c0) * range) : 0;
+  o.sliderPosition = o.sliderValue = qBound (0, v, range);
+  if (pressed) { o.activeSubControls = QStyle::SC_SliderHandle; o.state |= QStyle::State_Sunken; }
+  st->drawComplexControl (QStyle::CC_Slider, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_combo_text_rect (int x, int y, int w, int h, int *rx, int *ry, int *rw, int *rh)
+{
+  mq_ensure_app ();
+  QStyleOptionComboBox o;
+  o.rect = QRect (0, 0, w, h); o.editable = false; o.frame = true;
+  QRect r = QApplication::style ()->subControlRect (QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, nullptr);
+  *rx = x + r.x (); *ry = y + r.y (); *rw = r.width (); *rh = r.height ();
 }
 
 extern "C" int mq_style_scrollbar_extent (void)
