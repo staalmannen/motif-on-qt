@@ -134,6 +134,10 @@ static bool x_client_library (const char *file)
     if (!strncmp (base, n, strlen (n))) return true;
   return false;
 }
+/* glibc declares dlopen with __THROWNL (noexcept), musl with nothing */
+#ifndef __THROWNL
+#define __THROWNL
+#endif
 extern "C" void *dlopen (const char *file, int mode) __THROWNL
 {
   if (file && !(mode & RTLD_NOLOAD) && x_client_library (file) && !foreign_caller (__builtin_return_address (0)))
