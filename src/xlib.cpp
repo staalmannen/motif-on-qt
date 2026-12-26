@@ -4102,6 +4102,13 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     st->drawControl (QStyle::CE_SizeGrip, &o, &p, nullptr);
     break;
   }
+  case MQ_STYLE_BRANCH: {
+    QStyleOption o;
+    o.rect = r; o.palette = pal;
+    o.state = s | QStyle::State_Children | ((state & MQ_STYLE_ON) ? QStyle::State_Open : QStyle::State_None);
+    st->drawPrimitive (QStyle::PE_IndicatorBranch, &o, &p, nullptr);
+    break;
+  }
   case MQ_STYLE_MENU_BAR_ITEM: {
     /* only the item: the bar behind it is the caller's (MQ_STYLE_MENU_BAR
        over the whole bar; per title, styles' bottom lines would break up) */
@@ -4227,6 +4234,41 @@ extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, in
   }
   if (pressed) o.state |= QStyle::State_Sunken;
   st->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_dial (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                    double angle, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyleOptionSlider o;
+  p.translate (x, y);
+  o.rect = QRect (0, 0, w, h);
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  if (state & MQ_STYLE_FOCUS) o.state |= QStyle::State_HasFocus;
+  o.subControls = QStyle::SC_DialGroove | QStyle::SC_DialHandle;
+  /* Qt's (non-wrapping) dial points at 240 - 300 * position degrees
+     counter-clockwise from east; straight down clockwise angle a is at
+     270 - a, so position = (a - 30) / 300 */
+  const int range = 10000;
+  double pos = (angle - 30.0) / 300.0;
+  if (pos < 0) pos = 0;
+  if (pos > 1) pos = 1;
+  o.minimum = 0; o.maximum = range; o.singleStep = 1; o.pageStep = range / 10;
+  o.sliderPosition = o.sliderValue = qRound (pos * range);
+  o.dialWrapping = false;
+  o.upsideDown = true;   /* QDial's own default: minimum at the left */
+  QApplication::style ()->drawComplexControl (QStyle::CC_Dial, &o, &p, nullptr);
 }
 
 extern "C" void mq_style_draw_slider (Display *, Drawable d, GC gc, int x, int y, int w, int h,

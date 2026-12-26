@@ -51,7 +51,7 @@ int main (void)
   CHECK (px (im, 7, 100) == groove);
   XDestroyImage (im);
   /* a slider: the handle follows the toolkit's centre */
-  Pixmap sl = XCreatePixmap (dpy, DefaultRootWindow (dpy), 200, 30, DefaultDepth (dpy, scr));
+  Pixmap sl = XCreatePixmap (dpy, DefaultRootWindow (dpy), 200, 60, DefaultDepth (dpy, scr));
   unsigned at50[2], at150[2];
   for (int i = 0; i < 2; i++) {
     XFillRectangle (dpy, sl, gc, 0, 0, 200, 30);
@@ -105,6 +105,25 @@ int main (void)
     if (before == after) fprintf (stderr, "kind %d drew nothing\n", kinds[k]);
     CHECK (before != after);
   }
+
+  /* branch indicators open and closed, and dials at two angles, differ
+     (by a position-weighted sum: the same pixels can land elsewhere) */
+  unsigned long hs[4];
+  XSetForeground (dpy, gc, 0xffffff);   /* Qt's dark arrows need a light ground */
+  for (int k = 0; k < 4; k++) {
+    XFillRectangle (dpy, sl, gc, 0, 0, 200, 60);
+    if (k < 2) mq_style_draw (dpy, sl, gc, MQ_STYLE_BRANCH, k ? MQ_STYLE_ON : 0, 4, 4, 15, 15, -1);
+    else mq_style_draw_dial (dpy, sl, gc, 0, 0, 60, 60, k == 2 ? 45 : 315, 0);
+    im = XGetImage (dpy, sl, 0, 0, 60, 60, AllPlanes, ZPixmap);
+    CHECK (im);
+    hs[k] = 0;
+    for (int yy = 0; yy < 60; yy++) for (int xx = 0; xx < 60; xx++)
+      hs[k] += (unsigned long) (px (im, xx, yy) & 0xff) * (unsigned long) (yy * 61 + xx + 1);
+    XDestroyImage (im);
+  }
+  CHECK (hs[0] != hs[1]);
+  CHECK (hs[2] != hs[3]);
+  XSetForeground (dpy, gc, 0);
   printf ("ok\n");
   return 0;
 }

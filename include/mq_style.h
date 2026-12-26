@@ -40,7 +40,8 @@ enum {
   MQ_STYLE_FOCUS_RECT,     /* the keyboard focus frame around a widget's contents */
   MQ_STYLE_TOOLBAR_HANDLE, /* a tool bar's grip (vertical grip when taller than wide) */
   MQ_STYLE_SIZE_GRIP,      /* a window's resize corner (bottom right) */
-  MQ_STYLE_SEPARATOR       /* a separator line (vertical when taller than wide) */
+  MQ_STYLE_SEPARATOR,      /* a separator line (vertical when taller than wide) */
+  MQ_STYLE_BRANCH          /* a tree item's expander (MQ_STYLE_ON: expanded) */
 };
 
 /* state */
@@ -75,6 +76,11 @@ void mq_style_draw_scrollbar (Display *dpy, Drawable d, GC gc, int x, int y, int
  * 3 both. pressed: the handle is held. */
 void mq_style_draw_slider (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
                            int vertical, int handle_center, int ticks, int pressed, int state);
+
+/* A dial (knob) whose pointer is at angle_deg degrees, measured clockwise
+ * from straight down, as FLTK measures it. Qt's dial covers 30..330. */
+void mq_style_draw_dial (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
+                         double angle_deg, int state);
 
 /* The rectangle a combo box face (MQ_STYLE_COMBO) leaves for its text */
 void mq_style_combo_text_rect (int x, int y, int width, int height, int *rx, int *ry, int *rw, int *rh);
