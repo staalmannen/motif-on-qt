@@ -4076,6 +4076,20 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     st->drawControl (QStyle::CE_MenuBarEmptyArea, &o, &p, nullptr);
     break;
   }
+  case MQ_STYLE_MENU_BAR_ITEM: {
+    /* only the item: the bar behind it is the caller's (MQ_STYLE_MENU_BAR
+       over the whole bar; per title, styles' bottom lines would break up) */
+    QStyleOptionMenuItem o;
+    o.rect = r; o.palette = pal; o.menuItemType = QStyleOptionMenuItem::Normal;
+    o.state = s & ~(QStyle::State_Sunken | QStyle::State_On | QStyle::State_MouseOver);
+    if (state & MQ_STYLE_ON) o.state |= QStyle::State_Selected | QStyle::State_Sunken;
+    else if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_Selected;
+    if (state & (MQ_STYLE_ON | MQ_STYLE_HOVER)) {
+      o.state |= QStyle::State_Enabled;
+      st->drawControl (QStyle::CE_MenuBarItem, &o, &p, nullptr);
+    }
+    break;
+  }
   case MQ_STYLE_CHECK:
   case MQ_STYLE_RADIO: {
     QStyleOptionButton o;

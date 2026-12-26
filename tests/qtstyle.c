@@ -74,6 +74,18 @@ int main (void)
     XDestroyImage (im);
   }
   CHECK (mid[0] != mid[1]);
+
+  /* a menu bar title: open differs from closed */
+  unsigned ti[2];
+  for (int i = 0; i < 2; i++) {
+    XFillRectangle (dpy, sl, gc, 0, 0, 200, 30);
+    mq_style_draw (dpy, sl, gc, MQ_STYLE_MENU_BAR_ITEM, i ? MQ_STYLE_ON : 0, 10, 2, 60, 24, -1);
+    im = XGetImage (dpy, sl, 0, 0, 200, 30, AllPlanes, ZPixmap);
+    CHECK (im);
+    ti[i] = px (im, 40, 14);
+    XDestroyImage (im);
+  }
+  CHECK (ti[0] != ti[1]);
   printf ("ok\n");
   return 0;
 }
