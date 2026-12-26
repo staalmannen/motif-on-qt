@@ -1,0 +1,42 @@
+/* Qt's style drawing and palette for toolkits on our Xlib (include/mq_style.h) */
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <mq_style.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#define CHECK(e) do { if (!(e)) { fprintf (stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #e); exit (1); } } while (0)
+
+static unsigned px (XImage *im, int x, int y) { return XGetPixel (im, x, y) & 0xffffff; }
+
+int main (void)
+{
+  Display *dpy = XOpenDisplay (NULL);
+  CHECK (dpy);
+  int scr = DefaultScreen (dpy);
+  Pixmap pm = XCreatePixmap (dpy, DefaultRootWindow (dpy), 200, 100, DefaultDepth (dpy, scr));
+  GC gc = XCreateGC (dpy, pm, 0, NULL);
+  /* the GC's own colours must not leak into the style's drawing */
+  XSetForeground (dpy, gc, 0x000000);
+  XFillRectangle (dpy, pm, gc, 0, 0, 200, 100);
+  unsigned base = mq_style_palette (MQ_PALETTE_BASE), window = mq_style_palette (MQ_PALETTE_WINDOW);
+  CHECK (base != window || base != 0);
+  mq_style_draw (dpy, pm, gc, MQ_STYLE_FIELD, 0, 10, 10, 80, 30, -1);
+  mq_style_draw (dpy, pm, gc, MQ_STYLE_BUTTON, 0, 110, 10, 80, 30, -1);
+  mq_style_draw (dpy, pm, gc, MQ_STYLE_PANEL, 0, 10, 60, 80, 30, 0x00ff00);
+  /* clipped: nothing outside the GC's clip */
+  XRectangle r = { 110, 60, 40, 30 };
+  XSetClipRectangles (dpy, gc, 0, 0, &r, 1, Unsorted);
+  mq_style_draw (dpy, pm, gc, MQ_STYLE_PANEL, 0, 110, 60, 80, 30, 0xff0000);
+  XImage *im = XGetImage (dpy, pm, 0, 0, 200, 100, AllPlanes, ZPixmap);
+  CHECK (im);
+  CHECK (px (im, 50, 25) == base);           /* the field's inside is the base colour */
+  CHECK (px (im, 150, 25) != 0x000000);      /* the button is drawn */
+  CHECK (px (im, 50, 75) == 0x00ff00);       /* the toolkit's colour */
+  CHECK (px (im, 130, 75) == 0xff0000);
+  CHECK (px (im, 170, 75) == 0x000000);      /* outside the clip */
+  CHECK (px (im, 5, 5) == 0x000000);         /* outside every element */
+  XDestroyImage (im);
+  printf ("ok\n");
+  return 0;
+}

@@ -3982,3 +3982,153 @@ int XGetInputFocus (Display *d, Window *focus, int *revert)
 
 int XChangeActivePointerGrab (Display *, unsigned int, Cursor, Time) { return 1; }
 } /* extern "C" */
+
+/* ---------- Qt's style for toolkits' own drawing (include/mq_style.h) ---------- */
+#include <QStyle>
+#include <QStyleOption>
+#include <QApplication>
+#include "mq_style.h"
+
+static QPalette style_palette (long rgb, int kind)
+{
+  QPalette pal = QApplication::palette ();
+  if (rgb >= 0) {
+    QColor c ((QRgb) (0xff000000u | (unsigned) rgb));
+    /* a toolkit colour that is the palette's own stays the style's */
+    QPalette::ColorRole role = kind == MQ_STYLE_FIELD ? QPalette::Base
+                             : kind == MQ_STYLE_BUTTON || kind == MQ_STYLE_TOOL_BUTTON ? QPalette::Button : QPalette::Window;
+    if (c != pal.color (role)) {
+      pal.setColor (role, c);
+      if (role == QPalette::Button) pal.setColor (QPalette::Window, c);
+    }
+  }
+  return pal;
+}
+
+extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state, int x, int y, int w, int h, long rgb)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  /* the style draws with what it is given: not the GC's colours */
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyle::State s = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) s |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_SUNKEN) s |= QStyle::State_Sunken;
+  else if (kind != MQ_STYLE_TOOL_BUTTON || (state & MQ_STYLE_RAISED)) s |= QStyle::State_Raised;
+  if (state & MQ_STYLE_FOCUS) s |= QStyle::State_HasFocus;
+  if (state & MQ_STYLE_HOVER) s |= QStyle::State_MouseOver;
+  if (state & MQ_STYLE_ON) s |= QStyle::State_On; else s |= QStyle::State_Off;
+  QRect r (x, y, w, h);
+  QPalette pal = style_palette (rgb, kind);
+  switch (kind) {
+  case MQ_STYLE_BUTTON: {
+    QStyleOptionButton o;
+    o.rect = r; o.state = s; o.palette = pal;
+    if (state & MQ_STYLE_DEFAULT) o.features |= QStyleOptionButton::DefaultButton;
+    st->drawControl (QStyle::CE_PushButtonBevel, &o, &p, nullptr);
+    if (state & MQ_STYLE_FOCUS) {
+      QStyleOptionFocusRect f;
+      f.rect = st->subElementRect (QStyle::SE_PushButtonFocusRect, &o, nullptr); f.state = s; f.palette = pal;
+      st->drawPrimitive (QStyle::PE_FrameFocusRect, &f, &p, nullptr);
+    }
+    break;
+  }
+  case MQ_STYLE_TOOL_BUTTON: {
+    QStyleOption o;
+    o.rect = r; o.state = s | QStyle::State_AutoRaise; o.palette = pal;
+    if (state & (MQ_STYLE_SUNKEN | MQ_STYLE_ON | MQ_STYLE_RAISED | MQ_STYLE_HOVER))
+      st->drawPrimitive (QStyle::PE_PanelButtonTool, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_FIELD: {
+    QStyleOptionFrame o;
+    o.rect = r; o.state = s | QStyle::State_Sunken; o.palette = pal;
+    o.lineWidth = st->pixelMetric (QStyle::PM_DefaultFrameWidth, &o, nullptr); o.midLineWidth = 0;
+    p.fillRect (r.adjusted (1, 1, -1, -1), pal.color (state & MQ_STYLE_DISABLED ? QPalette::Disabled : QPalette::Active, QPalette::Base));
+    st->drawPrimitive (QStyle::PE_FrameLineEdit, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_FRAME:
+  case MQ_STYLE_GROUP_FRAME: {
+    QStyleOptionFrame o;
+    o.rect = r; o.state = s; o.palette = pal;
+    o.lineWidth = 1; o.midLineWidth = 0;
+    o.frameShape = QFrame::StyledPanel;
+    st->drawPrimitive (kind == MQ_STYLE_GROUP_FRAME ? QStyle::PE_FrameGroupBox : QStyle::PE_Frame, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_PANEL:
+    p.fillRect (r, pal.color (QPalette::Window));
+    break;
+  case MQ_STYLE_MENU_BAR: {
+    QStyleOptionMenuItem o;
+    o.rect = r; o.state = s; o.palette = pal; o.menuItemType = QStyleOptionMenuItem::EmptyArea;
+    st->drawControl (QStyle::CE_MenuBarEmptyArea, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_CHECK:
+  case MQ_STYLE_RADIO: {
+    QStyleOptionButton o;
+    o.rect = r; o.state = s; o.palette = pal;
+    st->drawPrimitive (kind == MQ_STYLE_CHECK ? QStyle::PE_IndicatorCheckBox : QStyle::PE_IndicatorRadioButton, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_PROGRESS_GROOVE: {
+    QStyleOptionProgressBar o;
+    o.rect = r; o.state = s; o.palette = pal; o.minimum = 0; o.maximum = 100; o.progress = 0;
+    st->drawControl (QStyle::CE_ProgressBarGroove, &o, &p, nullptr);
+    break;
+  }
+  default: break;
+  }
+}
+
+extern "C" unsigned int mq_style_palette (int role)
+{
+  mq_ensure_app ();
+  QPalette pal = QApplication::palette ();
+  QColor c;
+  switch (role) {
+  case MQ_PALETTE_WINDOW: c = pal.color (QPalette::Window); break;
+  case MQ_PALETTE_WINDOW_TEXT: c = pal.color (QPalette::WindowText); break;
+  case MQ_PALETTE_BASE: c = pal.color (QPalette::Base); break;
+  case MQ_PALETTE_TEXT: c = pal.color (QPalette::Text); break;
+  case MQ_PALETTE_BUTTON: c = pal.color (QPalette::Button); break;
+  case MQ_PALETTE_BUTTON_TEXT: c = pal.color (QPalette::ButtonText); break;
+  case MQ_PALETTE_HIGHLIGHT: c = pal.color (QPalette::Highlight); break;
+  case MQ_PALETTE_HIGHLIGHTED_TEXT: c = pal.color (QPalette::HighlightedText); break;
+  case MQ_PALETTE_MID: c = pal.color (QPalette::Mid); break;
+  case MQ_PALETTE_DARK: c = pal.color (QPalette::Dark); break;
+  case MQ_PALETTE_LIGHT: c = pal.color (QPalette::Light); break;
+  case MQ_PALETTE_TOOLTIP_BASE: c = pal.color (QPalette::ToolTipBase); break;
+  case MQ_PALETTE_TOOLTIP_TEXT: c = pal.color (QPalette::ToolTipText); break;
+  case MQ_PALETTE_DISABLED_TEXT: c = pal.color (QPalette::Disabled, QPalette::Text); break;
+  default: c = Qt::black; break;
+  }
+  return c.rgb () & 0xffffff;
+}
+
+extern "C" int mq_style_font (char *family, int size)
+{
+  mq_ensure_app ();
+  QFont f = QApplication::font ();
+  if (family && size > 0) {
+    QByteArray b = f.family ().toUtf8 ();
+    snprintf (family, size, "%s", b.constData ());
+  }
+  return f.pointSize () > 0 ? f.pointSize () : 10;
+}
+
+extern "C" int mq_use_qt_style (void)
+{
+  const char *e = getenv ("MOTIFQT_TOOLKIT_LOOK");
+  return !(e && *e && strcmp (e, "0") != 0);
+}
+

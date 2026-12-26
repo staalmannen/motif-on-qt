@@ -1,0 +1,68 @@
+/* Qt's style drawing for toolkits that run on motif-on-qt's Xlib (FOX,
+ * FLTK ...), which draw their own widgets with Xlib: a toolkit's box,
+ * frame and indicator drawing can hand the job to Qt's style (the
+ * desktop's look) and take its colours from Qt's palette. A plain C
+ * interface, so a toolkit's replacement source needs no Qt headers. */
+#ifndef MQ_STYLE_H
+#define MQ_STYLE_H
+
+#include <X11/Xlib.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* what to draw */
+enum {
+  MQ_STYLE_BUTTON = 1,     /* a push button's bevel (background and frame) */
+  MQ_STYLE_TOOL_BUTTON,    /* a flat tool button's panel (nothing unless raised, sunken or on) */
+  MQ_STYLE_FIELD,          /* a text field: base colour inside a sunken edit frame */
+  MQ_STYLE_FRAME,          /* a frame around a panel: raised, or sunken with MQ_STYLE_SUNKEN */
+  MQ_STYLE_PANEL,          /* a panel of the window colour, no frame */
+  MQ_STYLE_CHECK,          /* a check box indicator */
+  MQ_STYLE_RADIO,          /* a radio button indicator */
+  MQ_STYLE_GROUP_FRAME,    /* a group box's frame */
+  MQ_STYLE_MENU_BAR,       /* a menu bar's background */
+  MQ_STYLE_PROGRESS_GROOVE /* a progress bar / slider trough */
+};
+
+/* state */
+enum {
+  MQ_STYLE_SUNKEN = 1,     /* pressed / sunken */
+  MQ_STYLE_DISABLED = 2,
+  MQ_STYLE_FOCUS = 4,
+  MQ_STYLE_HOVER = 8,
+  MQ_STYLE_ON = 16,        /* checked */
+  MQ_STYLE_DEFAULT = 32,   /* the default button */
+  MQ_STYLE_RAISED = 64     /* raised (tool buttons, frames) */
+};
+
+/* Draws kind in the rectangle of drawable d, clipped as gc clips.
+ * rgb >= 0 (0xRRGGBB) is the toolkit's colour for the element's
+ * background (a button's, a field's base); -1 for the style's own. */
+void mq_style_draw (Display *dpy, Drawable d, GC gc, int kind, int state,
+                    int x, int y, int width, int height, long rgb);
+
+/* Qt's palette, as 0xRRGGBB */
+enum {
+  MQ_PALETTE_WINDOW, MQ_PALETTE_WINDOW_TEXT, MQ_PALETTE_BASE, MQ_PALETTE_TEXT,
+  MQ_PALETTE_BUTTON, MQ_PALETTE_BUTTON_TEXT, MQ_PALETTE_HIGHLIGHT,
+  MQ_PALETTE_HIGHLIGHTED_TEXT, MQ_PALETTE_MID, MQ_PALETTE_DARK, MQ_PALETTE_LIGHT,
+  MQ_PALETTE_TOOLTIP_BASE, MQ_PALETTE_TOOLTIP_TEXT, MQ_PALETTE_DISABLED_TEXT,
+  MQ_PALETTE_COUNT
+};
+unsigned int mq_style_palette (int role);
+
+/* Qt's application font: family and size in points (as the toolkits
+ * size fonts); family is written to buf (UTF-8) */
+int mq_style_font (char *family, int size);
+
+/* Whether toolkits should draw with Qt's style: 1 unless the environment
+ * asks for the toolkits' own look (MOTIFQT_TOOLKIT_LOOK=1) */
+int mq_use_qt_style (void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

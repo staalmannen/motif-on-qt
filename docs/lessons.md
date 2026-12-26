@@ -363,3 +363,8 @@ Things that cost time once; check here before debugging something similar.
   (a thread fills it); the script's `file` step types into the name field
   (`fileNameEdit`) instead, as a user does.
 
+
+- `include/mq_style.h` draws a toolkit's boxes with Qt's style into an X
+  drawable (through the GC's clip) and gives Qt's palette. The style draws
+  with the painter's current brush and pen (Fusion's line-edit frame fills
+  with the brush): reset both, or the GC's foreground fills the field.
