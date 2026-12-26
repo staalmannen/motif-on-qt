@@ -258,6 +258,9 @@ static void run_step (QStringList &steps)
        * mnemonic markers ignored; no path closes it */
       QString path = step.mid (5).trimmed ();
       QMenu *menu = qobject_cast<QMenu *> (QApplication::activePopupWidget ());
+      if (!menu)   /* Qt can leave a menu opened right after another closed off its popup list */
+        for (QWidget *t : QApplication::topLevelWidgets ())
+          if (t->isVisible () && qobject_cast<QMenu *> (t) && !qobject_cast<QMenu *> (t->parentWidget ())) menu = qobject_cast<QMenu *> (t);
       while (menu && qobject_cast<QMenu *> (menu->parentWidget ())
              && !menu->parentWidget ()->isHidden () && menu->parentWidget () != menu)
         menu = qobject_cast<QMenu *> (menu->parentWidget ());   /* from a submenu up to the top */
