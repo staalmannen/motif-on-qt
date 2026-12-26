@@ -4024,7 +4024,8 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
   else if (kind != MQ_STYLE_TOOL_BUTTON || (state & MQ_STYLE_RAISED)) s |= QStyle::State_Raised;
   if (state & MQ_STYLE_FOCUS) s |= QStyle::State_HasFocus;
   if (state & MQ_STYLE_HOVER) s |= QStyle::State_MouseOver;
-  if (state & MQ_STYLE_ON) s |= QStyle::State_On; else s |= QStyle::State_Off;
+  if (state & MQ_STYLE_PARTIAL) s |= QStyle::State_NoChange;
+  else if (state & MQ_STYLE_ON) s |= QStyle::State_On; else s |= QStyle::State_Off;
   QRect r (x, y, w, h);
   QPalette pal = style_palette (rgb, kind);
   switch (kind) {
@@ -4088,6 +4089,60 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
   }
   default: break;
   }
+}
+
+extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                         int vertical, int thumb_pos, int thumb_len, int pressed, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyleOptionSlider o;
+  /* Qt lays a scroll bar's parts out from (0, 0): draw it there */
+  p.translate (x, y);
+  o.rect = QRect (0, 0, w, h);
+  o.palette = QApplication::palette ();
+  o.orientation = vertical ? Qt::Vertical : Qt::Horizontal;
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.subControls = QStyle::SC_All;
+  /* pick range and page so that Qt's thumb is the toolkit's: in pixel
+   * units of Qt's groove, page = thumb length, value = thumb offset */
+  o.minimum = 0; o.maximum = 1; o.pageStep = 1; o.singleStep = 1; o.sliderPosition = o.sliderValue = 0;
+  QRect groove = st->subControlRect (QStyle::CC_ScrollBar, &o, QStyle::SC_ScrollBarGroove, nullptr);
+  int glen = vertical ? groove.height () : groove.width ();
+  int gstart = vertical ? groove.y () : groove.x ();
+  int len = qBound (1, thumb_len, qMax (1, glen));
+  int pos = qBound (0, thumb_pos - gstart, qMax (0, glen - len));
+  o.maximum = qMax (0, glen - len);
+  o.pageStep = len;
+  o.sliderPosition = o.sliderValue = pos;
+  if (o.maximum == 0) o.state &= ~QStyle::State_Enabled;
+  switch (pressed) {
+  case MQ_SCROLL_SUB_LINE: o.activeSubControls = QStyle::SC_ScrollBarSubLine; break;
+  case MQ_SCROLL_ADD_LINE: o.activeSubControls = QStyle::SC_ScrollBarAddLine; break;
+  case MQ_SCROLL_THUMB: o.activeSubControls = QStyle::SC_ScrollBarSlider; break;
+  case MQ_SCROLL_SUB_PAGE: o.activeSubControls = QStyle::SC_ScrollBarSubPage; break;
+  case MQ_SCROLL_ADD_PAGE: o.activeSubControls = QStyle::SC_ScrollBarAddPage; break;
+  default: break;
+  }
+  if (pressed) o.state |= QStyle::State_Sunken;
+  st->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
+}
+
+extern "C" int mq_style_scrollbar_extent (void)
+{
+  mq_ensure_app ();
+  return QApplication::style ()->pixelMetric (QStyle::PM_ScrollBarExtent);
 }
 
 extern "C" unsigned int mq_style_palette (int role)

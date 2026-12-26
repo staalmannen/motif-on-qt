@@ -368,3 +368,8 @@ Things that cost time once; check here before debugging something similar.
   drawable (through the GC's clip) and gives Qt's palette. The style draws
   with the painter's current brush and pen (Fusion's line-edit frame fills
   with the brush): reset both, or the GC's foreground fills the field.
+- Qt lays a scroll bar's parts out from (0, 0) whatever `option.rect`
+  says: translate the painter and give a rect at the origin.
+  `mq_style_draw_scrollbar` puts Qt's thumb where the toolkit's is by
+  choosing range and page in pixels of Qt's groove (page = thumb length,
+  value = thumb offset), so clicks still hit what is drawn.

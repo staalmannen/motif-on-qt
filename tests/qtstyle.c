@@ -37,6 +37,19 @@ int main (void)
   CHECK (px (im, 170, 75) == 0x000000);      /* outside the clip */
   CHECK (px (im, 5, 5) == 0x000000);         /* outside every element */
   XDestroyImage (im);
+  /* a scroll bar: the thumb where the toolkit has it (rows 40-79 of a
+   * 15-wide bar), the groove differs from it */
+  XSetClipMask (dpy, gc, None);
+  Pixmap sb = XCreatePixmap (dpy, DefaultRootWindow (dpy), 15, 300, DefaultDepth (dpy, scr));
+  XFillRectangle (dpy, sb, gc, 0, 0, 15, 300);
+  mq_style_draw_scrollbar (dpy, sb, gc, 0, 0, 15, 300, 1, 40, 40, 0, 0);
+  im = XGetImage (dpy, sb, 0, 0, 15, 300, AllPlanes, ZPixmap);
+  CHECK (im);
+  unsigned thumb = px (im, 7, 60), groove = px (im, 7, 150);
+  CHECK (thumb != 0x000000 && groove != 0x000000);
+  CHECK (thumb != groove);
+  CHECK (px (im, 7, 100) == groove);
+  XDestroyImage (im);
   printf ("ok\n");
   return 0;
 }

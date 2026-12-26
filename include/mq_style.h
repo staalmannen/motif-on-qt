@@ -34,7 +34,8 @@ enum {
   MQ_STYLE_HOVER = 8,
   MQ_STYLE_ON = 16,        /* checked */
   MQ_STYLE_DEFAULT = 32,   /* the default button */
-  MQ_STYLE_RAISED = 64     /* raised (tool buttons, frames) */
+  MQ_STYLE_RAISED = 64,    /* raised (tool buttons, frames) */
+  MQ_STYLE_PARTIAL = 128   /* a check box neither on nor off */
 };
 
 /* Draws kind in the rectangle of drawable d, clipped as gc clips.
@@ -42,6 +43,17 @@ enum {
  * background (a button's, a field's base); -1 for the style's own. */
 void mq_style_draw (Display *dpy, Drawable d, GC gc, int kind, int state,
                     int x, int y, int width, int height, long rgb);
+
+/* A scroll bar in the rectangle, drawn by Qt's style with its thumb where
+ * the toolkit has it: thumb_pos and thumb_len in pixels along the bar
+ * from its start (x or y), arrows included. pressed: which part the
+ * pointer holds (MQ_SCROLL_*), or 0. state: MQ_STYLE_DISABLED / HOVER. */
+enum { MQ_SCROLL_SUB_LINE = 1, MQ_SCROLL_ADD_LINE, MQ_SCROLL_THUMB, MQ_SCROLL_SUB_PAGE, MQ_SCROLL_ADD_PAGE };
+void mq_style_draw_scrollbar (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
+                              int vertical, int thumb_pos, int thumb_len, int pressed, int state);
+
+/* Qt's scroll bar width */
+int mq_style_scrollbar_extent (void);
 
 /* Qt's palette, as 0xRRGGBB */
 enum {
