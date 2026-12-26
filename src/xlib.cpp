@@ -3987,6 +3987,7 @@ int XChangeActivePointerGrab (Display *, unsigned int, Cursor, Time) { return 1;
 #include <QStyle>
 #include <QStyleOption>
 #include <QSlider>
+#include <QTabBar>
 #include <QApplication>
 #include "mq_style.h"
 
@@ -4091,6 +4092,34 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     static const QStyle::PrimitiveElement pe[] = { QStyle::PE_IndicatorArrowUp, QStyle::PE_IndicatorArrowDown,
                                                    QStyle::PE_IndicatorArrowLeft, QStyle::PE_IndicatorArrowRight };
     st->drawPrimitive (pe[kind - MQ_STYLE_ARROW_UP], &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_TAB_TOP:
+  case MQ_STYLE_TAB_BOTTOM:
+  case MQ_STYLE_TAB_LEFT:
+  case MQ_STYLE_TAB_RIGHT: {
+    QStyleOptionTab o;
+    o.rect = r; o.palette = pal;
+    o.state = s & ~(QStyle::State_On | QStyle::State_Off | QStyle::State_Sunken | QStyle::State_Raised);
+    if (state & MQ_STYLE_ON) o.state |= QStyle::State_Selected;
+    static const QTabBar::Shape shape[] = { QTabBar::RoundedNorth, QTabBar::RoundedSouth,
+                                            QTabBar::RoundedWest, QTabBar::RoundedEast };
+    o.shape = shape[kind - MQ_STYLE_TAB_TOP];
+    o.position = QStyleOptionTab::Middle;
+    st->drawControl (QStyle::CE_TabBarTabShape, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_TAB_PANE: {
+    QStyleOptionTabWidgetFrame o;
+    o.rect = r; o.state = s; o.palette = pal; o.lineWidth = 1;
+    st->drawPrimitive (QStyle::PE_FrameTabWidget, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_HEADER: {
+    QStyleOptionHeader o;
+    o.rect = r; o.palette = pal; o.state = s;
+    o.position = QStyleOptionHeader::Middle;
+    st->drawControl (QStyle::CE_HeaderSection, &o, &p, nullptr);
     break;
   }
   case MQ_STYLE_COMBO: {
@@ -4207,6 +4236,37 @@ extern "C" void mq_style_draw_slider (Display *, Drawable d, GC gc, int x, int y
   o.sliderPosition = o.sliderValue = qBound (0, v, range);
   if (pressed) { o.activeSubControls = QStyle::SC_SliderHandle; o.state |= QStyle::State_Sunken; }
   st->drawComplexControl (QStyle::CC_Slider, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_progress (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                        int vertical, int done, const char *text, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyleOptionProgressBar o;
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.minimum = 0; o.maximum = 10000; o.progress = qBound (0, done, 10000);
+  o.textVisible = text && *text;
+  o.text = text ? QString::fromUtf8 (text) : QString ();
+  o.textAlignment = Qt::AlignCenter;
+  /* Qt draws vertical bars rotated: lay them out horizontally */
+  if (vertical) {
+    p.translate (x, y + h);
+    p.rotate (-90);
+    o.rect = QRect (0, 0, h, w);
+    o.state |= QStyle::State_Horizontal;
+  } else o.rect = QRect (x, y, w, h);
+  QApplication::style ()->drawControl (QStyle::CE_ProgressBar, &o, &p, nullptr);
 }
 
 extern "C" void mq_style_combo_text_rect (int x, int y, int w, int h, int *rx, int *ry, int *rw, int *rh)

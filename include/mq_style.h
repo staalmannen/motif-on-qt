@@ -28,7 +28,13 @@ enum {
   MQ_STYLE_ARROW_DOWN,
   MQ_STYLE_ARROW_LEFT,
   MQ_STYLE_ARROW_RIGHT,
-  MQ_STYLE_COMBO           /* a (not editable) combo box: button face with its drop-down arrow */
+  MQ_STYLE_COMBO,          /* a (not editable) combo box: button face with its drop-down arrow */
+  MQ_STYLE_TAB_TOP,        /* a tab's shape (MQ_STYLE_ON: the current tab), for tabs along an edge */
+  MQ_STYLE_TAB_BOTTOM,
+  MQ_STYLE_TAB_LEFT,
+  MQ_STYLE_TAB_RIGHT,
+  MQ_STYLE_TAB_PANE,       /* the frame of a tab widget's pages */
+  MQ_STYLE_HEADER          /* a column or row header section (MQ_STYLE_SUNKEN pressed) */
 };
 
 /* state */
@@ -66,6 +72,11 @@ void mq_style_draw_slider (Display *dpy, Drawable d, GC gc, int x, int y, int wi
 
 /* The rectangle a combo box face (MQ_STYLE_COMBO) leaves for its text */
 void mq_style_combo_text_rect (int x, int y, int width, int height, int *rx, int *ry, int *rw, int *rh);
+
+/* A progress bar: done is the fraction done in 1/10000; text (UTF-8, or
+ * NULL) is drawn on it, as Qt does */
+void mq_style_draw_progress (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
+                             int vertical, int done, const char *text, int state);
 
 /* Qt's scroll bar width */
 int mq_style_scrollbar_extent (void);

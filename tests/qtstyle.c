@@ -63,6 +63,17 @@ int main (void)
   }
   CHECK (at50[0] != at50[1]);
   CHECK (at150[0] != at150[1]);
+  /* a progress bar: empty and full differ in the middle */
+  unsigned mid[2];
+  for (int i = 0; i < 2; i++) {
+    XFillRectangle (dpy, sl, gc, 0, 0, 200, 30);
+    mq_style_draw_progress (dpy, sl, gc, 0, 0, 200, 30, 0, i ? 10000 : 0, NULL, 0);
+    im = XGetImage (dpy, sl, 0, 0, 200, 30, AllPlanes, ZPixmap);
+    CHECK (im);
+    mid[i] = px (im, 100, 15);
+    XDestroyImage (im);
+  }
+  CHECK (mid[0] != mid[1]);
   printf ("ok\n");
   return 0;
 }
