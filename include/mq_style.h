@@ -128,10 +128,6 @@ unsigned int mq_style_palette (int role);
  * size fonts); family is written to buf (UTF-8) */
 int mq_style_font (char *family, int size);
 
-/* always 1 (Qt's style is the only one); kept for code built against older
- * versions, which asked the environment */
-int mq_use_qt_style (void);
-
 #ifdef __cplusplus
 }
 #endif

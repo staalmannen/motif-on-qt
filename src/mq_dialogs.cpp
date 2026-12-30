@@ -104,7 +104,6 @@ extern "C" char *mq_file_dialog (Display *, Window parent, int mode, const char 
   return r;
 }
 
-extern "C" int mq_use_qt_dialogs (void) { return 1; }   /* (for programs built before the switch went) */
 
 /* a QMessageBox whose Escape closes it without a button, as the toolkits'
  * boxes tell "escaped" apart from their buttons */

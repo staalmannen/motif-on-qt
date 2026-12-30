@@ -52,4 +52,3 @@ extern "C" char *mq_tooltip_text (void)
   return strdup (html.toUtf8 ().constData ());
 }
 
-extern "C" int mq_use_qt_tooltips (void) { return 1; }   /* (for programs built before the switch went) */

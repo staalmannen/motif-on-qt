@@ -78,10 +78,6 @@ typedef struct {
 } MqFontChoice;
 int mq_font_dialog (Display *dpy, Window parent, const char *title, MqFontChoice *font);
 
-/* always 1 (these are the only dialogs); kept for code built against older
- * versions, which asked the environment */
-int mq_use_qt_dialogs (void);
-
 #ifdef __cplusplus
 }
 #endif

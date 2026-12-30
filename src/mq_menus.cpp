@@ -151,4 +151,3 @@ extern "C" int mq_menu_popup (Display *, MqMenu *m, int x_root, int y_root, int 
   return run.result;
 }
 
-extern "C" int mq_use_qt_menus (void) { return 1; }   /* (for programs built before the switch went) */
