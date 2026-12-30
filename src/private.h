@@ -301,12 +301,9 @@ QColor mq_color (unsigned long pixel);
 QPixmap mq_pixmap_qt (Pixmap p);
 /* Athena Label, Command, Toggle, MenuButton, Repeater, Scrollbar, SimpleMenu
  * and menu entries. When this is true the canvas hosts a real Qt widget
- * (xaw_qt.cpp) and Xaw's expose is not run. MOTIFQT_XAW_CLASSIC=1 keeps
- * libXaw's drawing. mq_xaw_paint is the old style-paint path, unused once
- * the widget face is active. */
+ * (xaw_qt.cpp) and Xaw's expose is not run. */
 bool mq_xaw_qt_face (Widget w);
 void mq_xaw_sync (Widget w, QWidget *qw);
-bool mq_xaw_paint (Widget w, QWidget *qw, QPainter &p);
 /* the Qt font of an X font set (xlib.cpp) */
 QFont mq_fontset_qfont (XFontSet set);
 

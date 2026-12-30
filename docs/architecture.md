@@ -113,8 +113,7 @@ the pointer, so translations, actions, callbacks and radio groups stay
 libXaw's. Xaw's expose is not run for these classes, so the classic drawing
 does not show through. State still comes from the Xaw record (label, font,
 justification, `command.set`, the scroll bar's top/shown, the menu's
-`entry_set`). `MOTIFQT_XAW_CLASSIC=1` restores libXaw's own drawing via
-`mq_xaw_paint`. The class records are weak references (Motif-only programs
+`entry_set`). The class records are weak references (Motif-only programs
 do not link Athena). A SimpleMenu (a program's override shell with its own
 expose) is created as a canvas window, and as a Qt popup when popped up
 with a grab.

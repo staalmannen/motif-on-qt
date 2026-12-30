@@ -24,7 +24,6 @@ int main (int argc, char **argv)
   Window w = XCreateSimpleWindow (dpy, DefaultRootWindow (dpy), 0, 0, 100, 100, 0, 0, 0);
   XMapWindow (dpy, w);
   XSync (dpy, False);
-  CHECK (mq_use_qt_dialogs ());
 
   /* open, starting at a file; the second filter chosen at start stays */
   int filter = 1;

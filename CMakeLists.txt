@@ -57,6 +57,15 @@ endif ()
 # XForms' build assembles) and fd/ includes "../include/forms.h"
 file (GLOB MQ_XFORMS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms/*.c ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms/fd/*.c)
 list (FILTER MQ_XFORMS_SOURCES EXCLUDE REGEX "vms_readdir\\.c$")   # VMS only, as in XForms' build
+# src/xforms_qt/: whole-file replacements of XForms sources (copies of the
+# genuine ones, changes marked "motif-on-qt:") that use Qt's menus,
+# tooltips, dialogs and style; the genuine file of the same name is left out
+file (GLOB MQ_XFORMS_QT_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms_qt/*.c)
+foreach (f ${MQ_XFORMS_QT_SOURCES})
+  get_filename_component (n ${f} NAME)
+  list (REMOVE_ITEM MQ_XFORMS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/xforms/${n})
+endforeach ()
+list (APPEND MQ_XFORMS_SOURCES ${MQ_XFORMS_QT_SOURCES})
 set_source_files_properties (${MQ_XFORMS_SOURCES} PROPERTIES
   INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/xforms;${CMAKE_CURRENT_SOURCE_DIR};${CMAKE_CURRENT_SOURCE_DIR}/src"
   COMPILE_OPTIONS "-w;-DHAVE_CONFIG_H;-DMAKING_FORMS")
@@ -101,6 +110,17 @@ if (MQ_BUILD_XVIEW)
   include (src/xview/xview_lists.cmake)   # tools/gen_xview_lists.py
   # the notifier's system calls come from src/xview_compat.c
   list (FILTER MQ_XVIEW_SOURCES EXCLUDE REGEX "notify/linux_select\\.c$")
+  # src/xview_qt/: whole-file replacements of XView sources (copies,
+  # changes marked "motif-on-qt:"; src/xview_qt/X.c replaces
+  # src/xview/lib/X.c) drawing its controls with Qt's style
+  file (GLOB_RECURSE MQ_XVIEW_QT_SOURCES RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_qt ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_qt/*.c)
+  foreach (f ${MQ_XVIEW_QT_SOURCES})
+    get_filename_component (d ${f} DIRECTORY)
+    list (REMOVE_ITEM MQ_XVIEW_SOURCES src/xview/lib/${f})
+    list (APPEND MQ_XVIEW_SOURCES src/xview_qt/${f})
+    set_property (SOURCE src/xview_qt/${f} APPEND PROPERTY INCLUDE_DIRECTORIES
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/xview/lib/${d} ${CMAKE_CURRENT_SOURCE_DIR}/src/xview_qt/libolgx)
+  endforeach ()
   # its headers where its install puts them: <xview/...>, <olgx/...>,
   # <pixrect/...>, <xview_private/...>
   set (MQ_XVIEW_INCLUDE ${CMAKE_BINARY_DIR}/xview-include)

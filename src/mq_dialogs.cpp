@@ -104,11 +104,6 @@ extern "C" char *mq_file_dialog (Display *, Window parent, int mode, const char 
   return r;
 }
 
-extern "C" int mq_use_qt_dialogs (void)
-{
-  const char *e = getenv ("MOTIFQT_TOOLKIT_DIALOGS");
-  return !(e && *e && strcmp (e, "0") != 0);
-}
 
 /* a QMessageBox whose Escape closes it without a button, as the toolkits'
  * boxes tell "escaped" apart from their buttons */

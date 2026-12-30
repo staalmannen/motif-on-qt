@@ -151,8 +151,3 @@ extern "C" int mq_menu_popup (Display *, MqMenu *m, int x_root, int y_root, int 
   return run.result;
 }
 
-extern "C" int mq_use_qt_menus (void)
-{
-  const char *e = getenv ("MOTIFQT_TOOLKIT_MENUS");
-  return !(e && *e && strcmp (e, "0") != 0);
-}

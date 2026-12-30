@@ -5,6 +5,7 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
+#include "mq_style.h"
 
 #include <QFile>
 #include <QDir>
@@ -1034,7 +1035,17 @@ void XrmCombineDatabase (XrmDatabase source, XrmDatabase *target, Bool)
 void XrmDestroyDatabase (XrmDatabase db) { if (db && db != s_app_db) delete db; }
 void XrmSetDatabase (Display * a0_, XrmDatabase db) { MQ_FWD (XrmSetDatabase, a0_, a0_, db); if (db && db != s_app_db) { XrmMergeDatabases (db, &s_app_db); } }
 XrmDatabase XrmGetDatabase (Display * a0_) { MQ_FWD (XrmGetDatabase, a0_, a0_); return app_db (); }
-char *XResourceManagerString (Display * a0_) { MQ_FWD (XResourceManagerString, a0_, a0_); return nullptr; }
+/* The server's resources: Qt's window colour, which XView takes its
+ * panels' colour from (OpenWindows.WindowColor), so they match */
+char *XResourceManagerString (Display * a0_)
+{
+  MQ_FWD (XResourceManagerString, a0_, a0_);
+  static QByteArray res;
+  if (res.isEmpty ())
+    res = QByteArray ("OpenWindows.WindowColor: #")
+          + QByteArray::number (mq_style_palette (MQ_PALETTE_WINDOW) | 0x1000000, 16).mid (1) + "\n";
+  return res.data ();
+}
 
 void XrmParseCommand (XrmDatabase *db, XrmOptionDescList table, int count, _Xconst char *name, int *argc, char **argv)
 {

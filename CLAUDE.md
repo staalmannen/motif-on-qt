@@ -32,14 +32,20 @@ quit"` (see docs/testing.md).
 - `src/xforms/` the genuine XForms 1.2.4 library (LGPL), unmodified, on our
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
   there); `src/fdesign/` its form designer (installed in our libdir's bin/);
-  `src/xconn.cpp` the X connection fd XForms select()s on
+  `src/xconn.cpp` the X connection fd XForms select()s on;
+  `src/xforms_qt/` whole-file replacements of XForms sources (copies,
+  changes marked "motif-on-qt:", the genuine file is then left out of the
+  build) giving it Qt's popups, tooltips, goodies, file dialog, palette and
+  object faces (buttons, fields, choices, sliders, scroll bars ...; xfq.h)
 - `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
   pixrect headers, BDF fonts, clients), unmodified but for
   `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,
   needs libtirpc); source lists from its Imakefiles
   (tools/gen_xview_lists.py); `src/xview_compat.c` keeps other threads out
   of its notifier (it replaces read/select/fcntl); `src/xfont_bdf.cpp`
-  bitmap fonts for the OPEN LOOK glyph font
+  bitmap fonts for the OPEN LOOK glyph font; `src/xview_qt/` whole-file
+  replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
+  "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
 ## Conventions

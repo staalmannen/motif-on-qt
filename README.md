@@ -102,8 +102,8 @@ our Xt and drawing through our Xlib. Programs link them with `-lXaw7` (or
 Label, Command, Toggle, MenuButton, Repeater, Scrollbar and the SimpleMenu
 popup keep all of libXaw's behaviour (translations, actions, callbacks,
 sizes, radio groups) but are painted with the Qt style, so they follow the
-desktop theme. With `MOTIFQT_XAW_CLASSIC=1` they look like Athena (left;
-right the default; the menu of "Options" is open, "Green" is set):
+desktop theme (right; left the same program as libXaw itself draws it;
+the menu of "Options" is open, "Green" is set):
 
 ![](docs/screenshots/athena-faces.png)
 
@@ -121,6 +121,24 @@ Qt.
 | --- | --- |
 | ![](docs/screenshots/xcolmix-xforms.png) | ![](docs/screenshots/xcolmix-qt.png) |
 
+Its objects are drawn with Qt's style and palette: buttons, check and
+radio buttons, text fields, choices and selects (Qt combo boxes),
+sliders, scroll bars, progress and fill sliders, counters and tab folder
+tabs; a colour the program gives an object stays its colour.
+
+Its popups (the classic `fl_dopup` ones of menus and choices, and the
+newer `fl_popup_do` ones of nmenus and selects) are Qt menus, its tooltips
+Qt tooltips, and its goodies Qt dialogs: alerts, questions, choices,
+messages and input boxes are Qt message and input boxes, the file
+selector is Qt's file dialog and the colour chooser Qt's colour dialog.
+XForms' meaning is kept (titles, lines, check and radio items, sub-popups,
+callbacks, default buttons, `fl_get_filename`). These are replacement
+files in `src/xforms_qt/`, which leave out XForms' own drawing, popup
+windows, tooltips and dialogs where Qt's take their place (the file
+selector keeps its own when a program attaches it to a form or adds
+buttons of its own, the choice box when it has more than three
+choices); the genuine sources stay as they are.
+
 XForms' form designer, fdesign, comes along (installed in motif-on-qt's
 libdir, and on PATH under `motif-on-qt-env`): builds that run
 `fdesign -convert x.fd` to generate their form code, such as mancala's,
@@ -136,10 +154,15 @@ toolkit, is built from its own sources (`src/xview/`) and draws through our
 Xlib: `libxview`, `libolgx` and the pixrect headers, linked with
 `-lxview -lolgx`. The OPEN LOOK glyph and cursor fonts, which are pictures
 rather than text, are read from XView's BDF files and drawn as the X server
-drew them. Here are XView's own `choices` example and its `textedit`
-client: real XView on X11, and the same sources on Qt.
+drew them. Its controls are drawn with Qt's style: buttons, menu
+buttons, choices, check boxes, numeric fields' arrows, sliders, gauges and
+scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
+before), in Qt's window colour. These replacements of `libolgx` drawing functions are
+whole-file copies in `src/xview_qt/`; XView's menus keep their own look.
+Here are XView's own `choices` example and its `textedit` client: real
+XView on X11, and the same sources on Qt.
 
-| XView on X11 | the same source on Qt 6 |
+| XView on X11 | on Qt 6 |
 | --- | --- |
 | ![](docs/screenshots/xview-choices-real.png) | ![](docs/screenshots/xview-choices-qt.png) |
 | ![](docs/screenshots/xview-textedit-real.png) | ![](docs/screenshots/xview-textedit-qt.png) |
@@ -241,8 +264,6 @@ distribution packages.
 
 ## Environment variables
 
-* `MOTIFQT_XAW_CLASSIC=1` shows the Athena widgets as libXaw draws them
-  instead of with the Qt style.
 * `MOTIFQT_DESKTOP_FONT=1` makes `XtDefaultFont` (the font of Athena and
   plain Xt programs that set none) the desktop's font instead of X's
   `fixed`. Xt's default colours (`XtDefaultBackground`,

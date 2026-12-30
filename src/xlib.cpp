@@ -3982,3 +3982,508 @@ int XGetInputFocus (Display *d, Window *focus, int *revert)
 
 int XChangeActivePointerGrab (Display *, unsigned int, Cursor, Time) { return 1; }
 } /* extern "C" */
+
+/* ---------- Qt's style for toolkits' own drawing (include/mq_style.h) ---------- */
+#include <QStyle>
+#include <QStyleOption>
+#include <QSlider>
+#include <QTabBar>
+#include <QApplication>
+#include "mq_style.h"
+
+static QPalette style_palette (long rgb, int kind)
+{
+  QPalette pal = QApplication::palette ();
+  if (rgb >= 0) {
+    QColor c ((QRgb) (0xff000000u | (unsigned) rgb));
+    /* a toolkit colour that is the palette's own stays the style's */
+    QPalette::ColorRole role = kind == MQ_STYLE_FIELD ? QPalette::Base
+                             : kind == MQ_STYLE_BUTTON || kind == MQ_STYLE_TOOL_BUTTON ? QPalette::Button : QPalette::Window;
+    if (c != pal.color (role)) {
+      pal.setColor (role, c);
+      if (role == QPalette::Button) pal.setColor (QPalette::Window, c);
+    }
+  }
+  return pal;
+}
+
+extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state, int x, int y, int w, int h, long rgb)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  /* the style draws with what it is given: not the GC's colours */
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyle::State s = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) s |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_SUNKEN) s |= QStyle::State_Sunken;
+  else if (kind != MQ_STYLE_TOOL_BUTTON || (state & MQ_STYLE_RAISED)) s |= QStyle::State_Raised;
+  if (state & MQ_STYLE_FOCUS) s |= QStyle::State_HasFocus;
+  if (state & MQ_STYLE_HOVER) s |= QStyle::State_MouseOver;
+  if (state & MQ_STYLE_PARTIAL) s |= QStyle::State_NoChange;
+  else if (state & MQ_STYLE_ON) s |= QStyle::State_On; else s |= QStyle::State_Off;
+  QRect r (x, y, w, h);
+  QPalette pal = style_palette (rgb, kind);
+  switch (kind) {
+  case MQ_STYLE_BUTTON: {
+    QStyleOptionButton o;
+    o.rect = r; o.state = s; o.palette = pal;
+    if (state & MQ_STYLE_DEFAULT) o.features |= QStyleOptionButton::DefaultButton;
+    st->drawControl (QStyle::CE_PushButtonBevel, &o, &p, nullptr);
+    if (state & MQ_STYLE_FOCUS) {
+      QStyleOptionFocusRect f;
+      f.rect = st->subElementRect (QStyle::SE_PushButtonFocusRect, &o, nullptr); f.state = s; f.palette = pal;
+      st->drawPrimitive (QStyle::PE_FrameFocusRect, &f, &p, nullptr);
+    }
+    break;
+  }
+  case MQ_STYLE_TOOL_BUTTON: {
+    QStyleOption o;
+    o.rect = r; o.state = s | QStyle::State_AutoRaise; o.palette = pal;
+    if (state & (MQ_STYLE_SUNKEN | MQ_STYLE_ON | MQ_STYLE_RAISED | MQ_STYLE_HOVER))
+      st->drawPrimitive (QStyle::PE_PanelButtonTool, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_FIELD: {
+    QStyleOptionFrame o;
+    o.rect = r; o.state = s | QStyle::State_Sunken; o.palette = pal;
+    o.lineWidth = st->pixelMetric (QStyle::PM_DefaultFrameWidth, &o, nullptr); o.midLineWidth = 0;
+    p.fillRect (r.adjusted (1, 1, -1, -1), pal.color (state & MQ_STYLE_DISABLED ? QPalette::Disabled : QPalette::Active, QPalette::Base));
+    st->drawPrimitive (QStyle::PE_FrameLineEdit, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_FRAME:
+  case MQ_STYLE_GROUP_FRAME: {
+    QStyleOptionFrame o;
+    o.rect = r; o.state = s; o.palette = pal;
+    o.lineWidth = 1; o.midLineWidth = 0;
+    o.frameShape = QFrame::StyledPanel;
+    st->drawPrimitive (kind == MQ_STYLE_GROUP_FRAME ? QStyle::PE_FrameGroupBox : QStyle::PE_Frame, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_PANEL:
+    p.fillRect (r, pal.color (QPalette::Window));
+    break;
+  case MQ_STYLE_MENU_BAR: {
+    QStyleOptionMenuItem o;
+    o.rect = r; o.state = s; o.palette = pal; o.menuItemType = QStyleOptionMenuItem::EmptyArea;
+    st->drawControl (QStyle::CE_MenuBarEmptyArea, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_FOCUS_RECT: {
+    QStyleOptionFocusRect o;
+    o.rect = r; o.state = s | QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange; o.palette = pal;
+    o.backgroundColor = pal.color (QPalette::Window);
+    st->drawPrimitive (QStyle::PE_FrameFocusRect, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_TOOLBAR_HANDLE:
+  case MQ_STYLE_SEPARATOR: {
+    QStyleOption o;
+    o.rect = r; o.palette = pal;
+    /* Qt's flag names the tool bar's orientation: a horizontal tool bar
+       has a vertical grip and vertical separators */
+    o.state = s | (r.height () > r.width () ? QStyle::State_Horizontal : QStyle::State_None);
+    if (kind == MQ_STYLE_TOOLBAR_HANDLE)
+      st->drawPrimitive (QStyle::PE_IndicatorToolBarHandle, &o, &p, nullptr);
+    else
+      st->drawPrimitive (QStyle::PE_IndicatorToolBarSeparator, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_SIZE_GRIP: {
+    QStyleOptionSizeGrip o;
+    o.rect = r; o.state = s; o.palette = pal; o.corner = Qt::BottomRightCorner;
+    st->drawControl (QStyle::CE_SizeGrip, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_DOCK_TITLE: {
+    QStyleOptionDockWidget o;
+    o.rect = r; o.state = s; o.palette = pal;
+    st->drawControl (QStyle::CE_DockWidgetTitle, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_MDI_MINIMIZE:
+  case MQ_STYLE_MDI_RESTORE:
+  case MQ_STYLE_MDI_CLOSE: {
+    QStyleOptionComplex o;
+    o.rect = r; o.state = s; o.palette = pal;
+    QStyle::SubControl sc = kind == MQ_STYLE_MDI_MINIMIZE ? QStyle::SC_MdiMinButton
+                          : kind == MQ_STYLE_MDI_RESTORE ? QStyle::SC_MdiNormalButton : QStyle::SC_MdiCloseButton;
+    o.subControls = sc;
+    if (state & (MQ_STYLE_SUNKEN | MQ_STYLE_HOVER)) o.activeSubControls = sc;
+    st->drawComplexControl (QStyle::CC_MdiControls, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_WINDOW_FRAME: {
+    QStyleOptionFrame o;
+    o.rect = r; o.state = s; o.palette = pal;
+    o.lineWidth = st->pixelMetric (QStyle::PM_MdiSubWindowFrameWidth, nullptr, nullptr);
+    st->drawPrimitive (QStyle::PE_FrameWindow, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_BRANCH: {
+    QStyleOption o;
+    o.rect = r; o.palette = pal;
+    o.state = s | QStyle::State_Children | ((state & MQ_STYLE_ON) ? QStyle::State_Open : QStyle::State_None);
+    st->drawPrimitive (QStyle::PE_IndicatorBranch, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_MENU_BAR_ITEM: {
+    /* only the item: the bar behind it is the caller's (MQ_STYLE_MENU_BAR
+       over the whole bar; per title, styles' bottom lines would break up) */
+    QStyleOptionMenuItem o;
+    o.rect = r; o.palette = pal; o.menuItemType = QStyleOptionMenuItem::Normal;
+    o.state = s & ~(QStyle::State_Sunken | QStyle::State_On | QStyle::State_MouseOver);
+    if (state & MQ_STYLE_ON) o.state |= QStyle::State_Selected | QStyle::State_Sunken;
+    else if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_Selected;
+    if (state & (MQ_STYLE_ON | MQ_STYLE_HOVER)) {
+      o.state |= QStyle::State_Enabled;
+      st->drawControl (QStyle::CE_MenuBarItem, &o, &p, nullptr);
+    }
+    break;
+  }
+  case MQ_STYLE_CHECK:
+  case MQ_STYLE_RADIO: {
+    QStyleOptionButton o;
+    o.rect = r; o.state = s; o.palette = pal;
+    st->drawPrimitive (kind == MQ_STYLE_CHECK ? QStyle::PE_IndicatorCheckBox : QStyle::PE_IndicatorRadioButton, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_ARROW_UP:
+  case MQ_STYLE_ARROW_DOWN:
+  case MQ_STYLE_ARROW_LEFT:
+  case MQ_STYLE_ARROW_RIGHT: {
+    QStyleOption o;
+    o.rect = r; o.state = s; o.palette = pal;
+    static const QStyle::PrimitiveElement pe[] = { QStyle::PE_IndicatorArrowUp, QStyle::PE_IndicatorArrowDown,
+                                                   QStyle::PE_IndicatorArrowLeft, QStyle::PE_IndicatorArrowRight };
+    st->drawPrimitive (pe[kind - MQ_STYLE_ARROW_UP], &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_TAB_TOP:
+  case MQ_STYLE_TAB_BOTTOM:
+  case MQ_STYLE_TAB_LEFT:
+  case MQ_STYLE_TAB_RIGHT: {
+    QStyleOptionTab o;
+    o.rect = r; o.palette = pal;
+    o.state = s & ~(QStyle::State_On | QStyle::State_Off | QStyle::State_Sunken | QStyle::State_Raised);
+    if (state & MQ_STYLE_ON) o.state |= QStyle::State_Selected;
+    static const QTabBar::Shape shape[] = { QTabBar::RoundedNorth, QTabBar::RoundedSouth,
+                                            QTabBar::RoundedWest, QTabBar::RoundedEast };
+    o.shape = shape[kind - MQ_STYLE_TAB_TOP];
+    o.position = QStyleOptionTab::Middle;
+    st->drawControl (QStyle::CE_TabBarTabShape, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_TAB_PANE: {
+    QStyleOptionTabWidgetFrame o;
+    o.rect = r; o.state = s; o.palette = pal; o.lineWidth = 1;
+    st->drawPrimitive (QStyle::PE_FrameTabWidget, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_HEADER: {
+    QStyleOptionHeader o;
+    o.rect = r; o.palette = pal; o.state = s;
+    o.position = QStyleOptionHeader::Middle;
+    st->drawControl (QStyle::CE_HeaderSection, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_COMBO: {
+    QStyleOptionComboBox o;
+    o.rect = QRect (0, 0, w, h); o.state = s; o.palette = pal; o.editable = false; o.frame = true;
+    o.subControls = QStyle::SC_All;
+    if (state & MQ_STYLE_SUNKEN) o.activeSubControls = QStyle::SC_ComboBoxArrow;
+    p.translate (x, y);   /* complex controls lay out from (0, 0) */
+    st->drawComplexControl (QStyle::CC_ComboBox, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_PROGRESS_GROOVE: {
+    QStyleOptionProgressBar o;
+    o.rect = r; o.state = s; o.palette = pal; o.minimum = 0; o.maximum = 100; o.progress = 0;
+    st->drawControl (QStyle::CE_ProgressBarGroove, &o, &p, nullptr);
+    break;
+  }
+  default: break;
+  }
+}
+
+extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                         int vertical, int thumb_pos, int thumb_len, int pressed, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyleOptionSlider o;
+  /* Qt lays a scroll bar's parts out from (0, 0): draw it there */
+  p.translate (x, y);
+  o.rect = QRect (0, 0, w, h);
+  o.palette = QApplication::palette ();
+  o.orientation = vertical ? Qt::Vertical : Qt::Horizontal;
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.subControls = QStyle::SC_All;
+  /* pick range and page so that Qt's thumb is the toolkit's: in pixel
+   * units of Qt's groove, page = thumb length, value = thumb offset */
+  o.minimum = 0; o.maximum = 1; o.pageStep = 1; o.singleStep = 1; o.sliderPosition = o.sliderValue = 0;
+  QRect groove = st->subControlRect (QStyle::CC_ScrollBar, &o, QStyle::SC_ScrollBarGroove, nullptr);
+  int glen = vertical ? groove.height () : groove.width ();
+  int gstart = vertical ? groove.y () : groove.x ();
+  int len = qBound (1, thumb_len, qMax (1, glen));
+  int pos = qBound (0, thumb_pos - gstart, qMax (0, glen - len));
+  o.maximum = qMax (0, glen - len);
+  o.pageStep = len;
+  o.sliderPosition = o.sliderValue = pos;
+  if (o.maximum == 0) o.state &= ~QStyle::State_Enabled;
+  switch (pressed) {
+  case MQ_SCROLL_SUB_LINE: o.activeSubControls = QStyle::SC_ScrollBarSubLine; break;
+  case MQ_SCROLL_ADD_LINE: o.activeSubControls = QStyle::SC_ScrollBarAddLine; break;
+  case MQ_SCROLL_THUMB: o.activeSubControls = QStyle::SC_ScrollBarSlider; break;
+  case MQ_SCROLL_SUB_PAGE: o.activeSubControls = QStyle::SC_ScrollBarSubPage; break;
+  case MQ_SCROLL_ADD_PAGE: o.activeSubControls = QStyle::SC_ScrollBarAddPage; break;
+  default: break;
+  }
+  if (pressed) o.state |= QStyle::State_Sunken;
+  st->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_title_bar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                         int state, int part, int px, int py, int pw, int ph)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyleOptionTitleBar o;
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_ON) o.state |= QStyle::State_Active, o.titleBarState |= QStyle::State_Active;   /* styles read it from here */
+  o.palette.setCurrentColorGroup ((state & MQ_STYLE_ON) ? QPalette::Active : QPalette::Inactive);
+  o.titleBarFlags = Qt::SubWindow;
+  QStyle::SubControl sc = QStyle::SC_None;
+  switch (part) {
+  case MQ_TITLE_MENU: sc = QStyle::SC_TitleBarSysMenu; o.titleBarFlags |= Qt::WindowSystemMenuHint; break;
+  case MQ_TITLE_MINIMIZE: sc = QStyle::SC_TitleBarMinButton; o.titleBarFlags |= Qt::WindowMinimizeButtonHint; break;
+  case MQ_TITLE_MAXIMIZE: sc = QStyle::SC_TitleBarMaxButton; o.titleBarFlags |= Qt::WindowMaximizeButtonHint; break;
+  case MQ_TITLE_RESTORE: sc = QStyle::SC_TitleBarNormalButton; o.titleBarFlags |= Qt::WindowMinimizeButtonHint;
+    o.titleBarState |= Qt::WindowMinimized; break;
+  case MQ_TITLE_CLOSE: sc = QStyle::SC_TitleBarCloseButton; o.titleBarFlags |= Qt::WindowSystemMenuHint; break;
+  default: break;
+  }
+  /* the background: the whole bar, its label empty */
+  o.rect = QRect (x, y, w, h);
+  o.subControls = QStyle::SC_TitleBarLabel;
+  st->drawComplexControl (QStyle::CC_TitleBar, &o, &p, nullptr);
+  if (sc == QStyle::SC_None) return;
+  /* the button: where Qt would put it, moved onto the toolkit's button;
+     only the button is drawn, clipped to the toolkit's rectangle */
+  QRect qb = st->subControlRect (QStyle::CC_TitleBar, &o, sc, nullptr);
+  if (!qb.isValid ()) return;
+  QPoint dlt = QRect (px, py, pw, ph).center () - qb.center ();
+  p.setClipRect (QRect (px, py, pw, ph), Qt::IntersectClip);
+  p.translate (dlt);
+  o.subControls = sc;
+  if (state & (MQ_STYLE_SUNKEN | MQ_STYLE_HOVER)) {
+    o.activeSubControls = sc;
+    if (state & MQ_STYLE_SUNKEN) o.state |= QStyle::State_Sunken;
+    if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  }
+  /* styles paint the bar under the buttons too: keep only the button's
+     own rectangle of this second pass */
+  p.setClipRect (qb, Qt::IntersectClip);
+  st->drawComplexControl (QStyle::CC_TitleBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_dial (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                    double angle, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyleOptionSlider o;
+  p.translate (x, y);
+  o.rect = QRect (0, 0, w, h);
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  if (state & MQ_STYLE_FOCUS) o.state |= QStyle::State_HasFocus;
+  o.subControls = QStyle::SC_DialGroove | QStyle::SC_DialHandle;
+  /* Qt's (non-wrapping) dial points at 240 - 300 * position degrees
+     counter-clockwise from east; straight down clockwise angle a is at
+     270 - a, so position = (a - 30) / 300 */
+  const int range = 10000;
+  double pos = (angle - 30.0) / 300.0;
+  if (pos < 0) pos = 0;
+  if (pos > 1) pos = 1;
+  o.minimum = 0; o.maximum = range; o.singleStep = 1; o.pageStep = range / 10;
+  o.sliderPosition = o.sliderValue = qRound (pos * range);
+  o.dialWrapping = false;
+  if (state & MQ_STYLE_ON) {
+    o.subControls |= QStyle::SC_DialTickmarks;
+    o.tickInterval = range / 20;
+    o.notchTarget = 3.75;
+  }
+  o.upsideDown = true;   /* QDial's own default: minimum at the left */
+  QApplication::style ()->drawComplexControl (QStyle::CC_Dial, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_slider (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                      int vertical, int center, int ticks, int pressed, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyleOptionSlider o;
+  p.translate (x, y);
+  o.rect = QRect (0, 0, w, h);
+  o.palette = QApplication::palette ();
+  o.orientation = vertical ? Qt::Vertical : Qt::Horizontal;
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  if (state & MQ_STYLE_FOCUS) o.state |= QStyle::State_HasFocus;
+  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+  o.tickPosition = ticks == 1 ? QSlider::TicksAbove : ticks == 2 ? QSlider::TicksBelow
+                 : ticks == 3 ? QSlider::TicksBothSides : QSlider::NoTicks;
+  if (ticks) o.subControls |= QStyle::SC_SliderTickmarks;
+  /* where Qt puts the handle at both ends: place it so its centre is the
+   * toolkit's */
+  const int range = 10000;
+  o.minimum = 0; o.maximum = range; o.singleStep = 1; o.pageStep = range / 10;
+  o.tickInterval = range / 10;
+  o.sliderPosition = o.sliderValue = 0;
+  QRect h0 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr);
+  o.sliderPosition = o.sliderValue = range;
+  QRect h1 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr);
+  /* Qt's vertical sliders run bottom to top unless upsideDown */
+  if (vertical) o.upsideDown = true, o.sliderPosition = o.sliderValue = range,
+                h1 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr),
+                o.sliderPosition = o.sliderValue = 0,
+                h0 = st->subControlRect (QStyle::CC_Slider, &o, QStyle::SC_SliderHandle, nullptr);
+  double c0 = vertical ? h0.center ().y () : h0.center ().x ();
+  double c1 = vertical ? h1.center ().y () : h1.center ().x ();
+  int v = c1 != c0 ? qRound ((center - c0) / (c1 - c0) * range) : 0;
+  o.sliderPosition = o.sliderValue = qBound (0, v, range);
+  if (pressed) { o.activeSubControls = QStyle::SC_SliderHandle; o.state |= QStyle::State_Sunken; }
+  st->drawComplexControl (QStyle::CC_Slider, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_progress (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                        int vertical, int done, const char *text, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyleOptionProgressBar o;
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.minimum = 0; o.maximum = 10000; o.progress = qBound (0, done, 10000);
+  o.textVisible = text && *text;
+  o.text = text ? QString::fromUtf8 (text) : QString ();
+  o.textAlignment = Qt::AlignCenter;
+  /* Qt draws vertical bars rotated: lay them out horizontally */
+  if (vertical) {
+    p.translate (x, y + h);
+    p.rotate (-90);
+    o.rect = QRect (0, 0, h, w);
+    o.state |= QStyle::State_Horizontal;
+  } else o.rect = QRect (x, y, w, h);
+  QApplication::style ()->drawControl (QStyle::CE_ProgressBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_combo_text_rect (int x, int y, int w, int h, int *rx, int *ry, int *rw, int *rh)
+{
+  mq_ensure_app ();
+  QStyleOptionComboBox o;
+  o.rect = QRect (0, 0, w, h); o.editable = false; o.frame = true;
+  QRect r = QApplication::style ()->subControlRect (QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, nullptr);
+  *rx = x + r.x (); *ry = y + r.y (); *rw = r.width (); *rh = r.height ();
+}
+
+extern "C" int mq_style_scrollbar_extent (void)
+{
+  mq_ensure_app ();
+  return QApplication::style ()->pixelMetric (QStyle::PM_ScrollBarExtent);
+}
+
+extern "C" unsigned int mq_style_palette (int role)
+{
+  mq_ensure_app ();
+  QPalette pal = QApplication::palette ();
+  QColor c;
+  switch (role) {
+  case MQ_PALETTE_WINDOW: c = pal.color (QPalette::Window); break;
+  case MQ_PALETTE_WINDOW_TEXT: c = pal.color (QPalette::WindowText); break;
+  case MQ_PALETTE_BASE: c = pal.color (QPalette::Base); break;
+  case MQ_PALETTE_TEXT: c = pal.color (QPalette::Text); break;
+  case MQ_PALETTE_BUTTON: c = pal.color (QPalette::Button); break;
+  case MQ_PALETTE_BUTTON_TEXT: c = pal.color (QPalette::ButtonText); break;
+  case MQ_PALETTE_HIGHLIGHT: c = pal.color (QPalette::Highlight); break;
+  case MQ_PALETTE_HIGHLIGHTED_TEXT: c = pal.color (QPalette::HighlightedText); break;
+  case MQ_PALETTE_MID: c = pal.color (QPalette::Mid); break;
+  case MQ_PALETTE_DARK: c = pal.color (QPalette::Dark); break;
+  case MQ_PALETTE_LIGHT: c = pal.color (QPalette::Light); break;
+  case MQ_PALETTE_TOOLTIP_BASE: c = pal.color (QPalette::ToolTipBase); break;
+  case MQ_PALETTE_TOOLTIP_TEXT: c = pal.color (QPalette::ToolTipText); break;
+  case MQ_PALETTE_DISABLED_TEXT: c = pal.color (QPalette::Disabled, QPalette::Text); break;
+  default: c = Qt::black; break;
+  }
+  return c.rgb () & 0xffffff;
+}
+
+extern "C" int mq_style_font (char *family, int size)
+{
+  mq_ensure_app ();
+  QFont f = QApplication::font ();
+  if (family && size > 0) {
+    QByteArray b = f.family ().toUtf8 ();
+    snprintf (family, size, "%s", b.constData ());
+  }
+  return f.pointSize () > 0 ? f.pointSize () : 10;
+}
+
+

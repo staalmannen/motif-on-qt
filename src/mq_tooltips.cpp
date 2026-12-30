@@ -52,8 +52,3 @@ extern "C" char *mq_tooltip_text (void)
   return strdup (html.toUtf8 ().constData ());
 }
 
-extern "C" int mq_use_qt_tooltips (void)
-{
-  const char *e = getenv ("MOTIFQT_TOOLKIT_TOOLTIPS");
-  return !(e && *e && strcmp (e, "0") != 0);
-}

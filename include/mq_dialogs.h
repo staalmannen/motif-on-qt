@@ -78,10 +78,6 @@ typedef struct {
 } MqFontChoice;
 int mq_font_dialog (Display *dpy, Window parent, const char *title, MqFontChoice *font);
 
-/* Whether toolkits should use these dialogs: 1 unless the environment
- * asks for the toolkits' own (MOTIFQT_TOOLKIT_DIALOGS=1) */
-int mq_use_qt_dialogs (void);
-
 #ifdef __cplusplus
 }
 #endif
