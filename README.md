@@ -153,13 +153,19 @@ toolkit, is built from its own sources (`src/xview/`) and draws through our
 Xlib: `libxview`, `libolgx` and the pixrect headers, linked with
 `-lxview -lolgx`. The OPEN LOOK glyph and cursor fonts, which are pictures
 rather than text, are read from XView's BDF files and drawn as the X server
-drew them. Here are XView's own `choices` example and its `textedit`
-client: real XView on X11, and the same sources on Qt.
+drew them. Its controls are drawn with Qt's style: buttons, menu
+buttons, choices, check boxes, numeric fields' arrows, sliders, gauges and
+scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
+before), in Qt's window colour. Set `MOTIFQT_TOOLKIT_LOOK=1` for OPEN LOOK
+as XView draws it. These replacements of `libolgx` drawing functions are
+whole-file copies in `src/xview_qt/`; XView's menus keep their own look.
+Here are XView's own `choices` example and its `textedit` client: real
+XView on X11, and the same sources on Qt.
 
-| XView on X11 | the same source on Qt 6 |
-| --- | --- |
-| ![](docs/screenshots/xview-choices-real.png) | ![](docs/screenshots/xview-choices-qt.png) |
-| ![](docs/screenshots/xview-textedit-real.png) | ![](docs/screenshots/xview-textedit-qt.png) |
+| XView on X11 | on Qt 6 | on Qt 6, `MOTIFQT_TOOLKIT_LOOK=1` |
+| --- | --- | --- |
+| ![](docs/screenshots/xview-choices-real.png) | ![](docs/screenshots/xview-choices-qt.png) | ![](docs/screenshots/xview-choices-qt-openlook.png) |
+| ![](docs/screenshots/xview-textedit-real.png) | ![](docs/screenshots/xview-textedit-qt.png) | ![](docs/screenshots/xview-textedit-qt-openlook.png) |
 
 Its clients `clock`, `textedit`, `cmdtool` (with a real shell in its
 terminal) and `props`, and the 95 programs of its `contrib/examples`, build

@@ -43,7 +43,9 @@ quit"` (see docs/testing.md).
   needs libtirpc); source lists from its Imakefiles
   (tools/gen_xview_lists.py); `src/xview_compat.c` keeps other threads out
   of its notifier (it replaces read/select/fcntl); `src/xfont_bdf.cpp`
-  bitmap fonts for the OPEN LOOK glyph font
+  bitmap fonts for the OPEN LOOK glyph font; `src/xview_qt/` whole-file
+  replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
+  "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
 ## Conventions
