@@ -89,14 +89,15 @@ int main (void)
 
   /* the focus frame, tool bar handle, size grip and separator each draw
      something on a plain background */
-  int kinds[] = { MQ_STYLE_FOCUS_RECT, MQ_STYLE_TOOLBAR_HANDLE, MQ_STYLE_SIZE_GRIP, MQ_STYLE_SEPARATOR };
-  for (int k = 0; k < 4; k++) {
+  int kinds[] = { MQ_STYLE_FOCUS_RECT, MQ_STYLE_TOOLBAR_HANDLE, MQ_STYLE_SIZE_GRIP, MQ_STYLE_SEPARATOR,
+                  MQ_STYLE_MDI_CLOSE };
+  for (int k = 0; k < 5; k++) {
     XFillRectangle (dpy, sl, gc, 0, 0, 200, 30);
     im = XGetImage (dpy, sl, 0, 0, 40, 30, AllPlanes, ZPixmap);
     unsigned before = 0;
     for (int yy = 0; yy < 30; yy++) for (int xx = 0; xx < 40; xx++) before += px (im, xx, yy) & 0xff;
     XDestroyImage (im);
-    mq_style_draw (dpy, sl, gc, kinds[k], 0, 2, 2, kinds[k] == MQ_STYLE_FOCUS_RECT || kinds[k] == MQ_STYLE_SIZE_GRIP ? 30 : 8, 24, -1);
+    mq_style_draw (dpy, sl, gc, kinds[k], 0, 2, 2, kinds[k] == MQ_STYLE_FOCUS_RECT || kinds[k] == MQ_STYLE_SIZE_GRIP || kinds[k] == MQ_STYLE_MDI_CLOSE ? 30 : 8, 24, -1);
     im = XGetImage (dpy, sl, 0, 0, 40, 30, AllPlanes, ZPixmap);
     CHECK (im);
     unsigned after = 0;

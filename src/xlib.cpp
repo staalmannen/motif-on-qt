@@ -4102,6 +4102,24 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     st->drawControl (QStyle::CE_SizeGrip, &o, &p, nullptr);
     break;
   }
+  case MQ_STYLE_DOCK_TITLE: {
+    QStyleOptionDockWidget o;
+    o.rect = r; o.state = s; o.palette = pal;
+    st->drawControl (QStyle::CE_DockWidgetTitle, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_MDI_MINIMIZE:
+  case MQ_STYLE_MDI_RESTORE:
+  case MQ_STYLE_MDI_CLOSE: {
+    QStyleOptionComplex o;
+    o.rect = r; o.state = s; o.palette = pal;
+    QStyle::SubControl sc = kind == MQ_STYLE_MDI_MINIMIZE ? QStyle::SC_MdiMinButton
+                          : kind == MQ_STYLE_MDI_RESTORE ? QStyle::SC_MdiNormalButton : QStyle::SC_MdiCloseButton;
+    o.subControls = sc;
+    if (state & (MQ_STYLE_SUNKEN | MQ_STYLE_HOVER)) o.activeSubControls = sc;
+    st->drawComplexControl (QStyle::CC_MdiControls, &o, &p, nullptr);
+    break;
+  }
   case MQ_STYLE_WINDOW_FRAME: {
     QStyleOptionFrame o;
     o.rect = r; o.state = s; o.palette = pal;

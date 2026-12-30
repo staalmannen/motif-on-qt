@@ -42,7 +42,11 @@ enum {
   MQ_STYLE_SIZE_GRIP,      /* a window's resize corner (bottom right) */
   MQ_STYLE_SEPARATOR,      /* a separator line (vertical when taller than wide) */
   MQ_STYLE_BRANCH,         /* a tree item's expander (MQ_STYLE_ON: expanded) */
-  MQ_STYLE_WINDOW_FRAME    /* the frame around a sub-window (MDI child) */
+  MQ_STYLE_WINDOW_FRAME,   /* the frame around a sub-window (MDI child) */
+  MQ_STYLE_DOCK_TITLE,     /* a dock window's title bar, no text */
+  MQ_STYLE_MDI_MINIMIZE,   /* a maximized sub-window's buttons, as in a menu bar */
+  MQ_STYLE_MDI_RESTORE,
+  MQ_STYLE_MDI_CLOSE
 };
 
 /* Parts of a sub-window's title bar for mq_style_draw_title_bar */
