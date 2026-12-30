@@ -252,6 +252,8 @@ static void own_expose (Widget w, XEvent *, Region)
 static void own_realize (Widget w, XtValueMask *, XSetWindowAttributes *) { mq_window_for (w); }
 static void own_resize (Widget) {}
 
+static void noop_child_proc (Widget) {}
+
 void mq_register_class (MqClass *c, Cardinal widget_size)
 {
   CoreClassPart &cc = c->xt->core_class;
@@ -276,6 +278,13 @@ void mq_register_class (MqClass *c, Cardinal widget_size)
   cc.compress_enterleave = True;
   if (c->kind & K_CONSTRAINT)
     reinterpret_cast<ConstraintWidgetClass> (c->xt)->constraint_class.constraint_size = 256;   /* room for any constraint record */
+  if (c->kind & K_COMPOSITE) {
+    /* our records keep the children themselves: a class's insert_child and
+     * delete_child chain up to these (Athena's Paned adds its grips) */
+    CompositeClassPart &cp = reinterpret_cast<CompositeWidgetClass> (c->xt)->composite_class;
+    if (!cp.insert_child) cp.insert_child = noop_child_proc;
+    if (!cp.delete_child) cp.delete_child = noop_child_proc;
+  }
   class_registry ().insert (c->xt, c);
 }
 
@@ -918,6 +927,10 @@ static Widget create_widget (const char *name, WidgetClass xt_class, Widget pare
   }
   if (klass->foreign) mq_foreign_initialize (w, args, n);
   if (parent && !popup && R (parent)->klass->foreign) mq_foreign_constraint_initialize (w, args, n);
+  /* as Xt does once the child is initialized: the parent's insert_child
+   * (the children list is ours already) */
+  if (parent && !popup && R (parent)->klass->foreign && (R (parent)->klass->kind & K_COMPOSITE))
+    if (XtWidgetProc ic = reinterpret_cast<CompositeWidgetClass> (parent->core.widget_class)->composite_class.insert_child) ic (w);
   if ((klass->kind & K_SHELL) && is_vendor_shell (klass) && &xawvendorShellExtWidgetClass && xawvendorShellExtWidgetClass)
     XtCreateWidget ("shellext", xawvendorShellExtWidgetClass, w, nullptr, 0);
   return w;
@@ -1073,10 +1086,16 @@ void XtDestroyWidget (Widget w)
 {
   if (!w || R (w)->destroying) return;
   if (R (w)->managed && R (w)->parent && R (R (w)->parent)->klass->unplace) R (R (w)->parent)->klass->unplace (R (w)->parent, w);
+  /* the parent's delete_child, as Xt calls it (Paned destroys the pane's grip) */
+  if (Widget p = R (w)->parent)
+    if (!R (w)->is_popup && !R (p)->destroying && R (p)->klass->foreign && (R (p)->klass->kind & K_COMPOSITE))
+      if (XtWidgetProc dc = reinterpret_cast<CompositeWidgetClass> (p->core.widget_class)->composite_class.delete_child) dc (w);
   destroy_rec (w);
   if (R (w)->parent) {
     R (R (w)->parent)->children.removeAll (w);
     R (R (w)->parent)->popups.removeAll (w);
+    /* composite.children without it at once, as Xt's delete_child leaves it */
+    if (!R (R (w)->parent)->destroying) mq_sync_children (R (w)->parent);
     if (R (w)->managed) mq_relayout (R (w)->parent);
   }
   free_rec (w);

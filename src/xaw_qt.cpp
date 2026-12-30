@@ -2,7 +2,7 @@
  * Motif on Qt - Athena widgets whose face is a real Qt widget.
  *
  * Label, Command, Toggle, MenuButton, Repeater, Scrollbar, SimpleMenu and
- * its Sme entries keep libXaw's behaviour (translations, actions, callbacks,
+ * its Sme entries, and Paned's Grip keep libXaw's behaviour (translations, actions, callbacks,
  * sizes, radio groups). The canvas hosts a QLabel, QPushButton, QScrollBar
  * or QFrame that follows the desktop theme; the child ignores the pointer
  * so Xaw still receives the events. Xaw's expose is not run for these
@@ -25,6 +25,8 @@
 #include <X11/Xaw/SimpleMenP.h>
 #include <X11/Xaw/SmeBSBP.h>
 #include <X11/Xaw/SmeLineP.h>
+#include <X11/Xaw/GripP.h>
+#include <X11/Xaw/Paned.h>
 
 #include <QStyle>
 #include <QStyleOptionButton>
@@ -35,6 +37,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QPainter>
 #include <cstring>
 #include <cstdint>
 #include <cstdlib>
@@ -49,9 +52,10 @@
 #pragma weak simpleMenuClassRec
 #pragma weak smeBSBClassRec
 #pragma weak smeLineClassRec
+#pragma weak gripClassRec
 
 namespace {
-enum Face { NONE, LABEL, COMMAND, TOGGLE, MENU_BUTTON, REPEATER, SCROLLBAR, SIMPLE_MENU, SME, SME_LINE };
+enum Face { NONE, LABEL, COMMAND, TOGGLE, MENU_BUTTON, REPEATER, SCROLLBAR, SIMPLE_MENU, SME, SME_LINE, GRIP };
 
 bool classic ()
 {
@@ -75,6 +79,7 @@ Face face_of (Widget w)
     { &labelClassRec ? (WidgetClass) &labelClassRec : nullptr, LABEL },
     { &scrollbarClassRec ? (WidgetClass) &scrollbarClassRec : nullptr, SCROLLBAR },
     { &simpleMenuClassRec ? (WidgetClass) &simpleMenuClassRec : nullptr, SIMPLE_MENU },
+    { &gripClassRec ? (WidgetClass) &gripClassRec : nullptr, GRIP },
   };
   for (WidgetClass c = w->core.widget_class; c; c = c->core_class.superclass)
     for (const auto &k : known)
@@ -235,6 +240,36 @@ void paint_scrollbar (Widget w, QWidget *qw, QPainter &p)
   p.restore ();
 }
 
+/* a Paned's grip: Qt's splitter handle, its lines across the way the
+ * grip moves (a vertical Paned's grips move up and down) */
+void paint_grip (Widget w, QWidget *qw, QPainter &p)
+{
+  /* on its Paned's colour: the grip's own background is Athena's black square */
+  Widget pw = XtParent (w) ? XtParent (w) : w;
+  QPalette pal = palette_for (w, qw, BlackPixelOfScreen (XtScreen (w)), pw->core.background_pixel);
+  XtOrientation o = XtorientVertical;
+  if (XtParent (w)) XtVaGetValues (XtParent (w), XtNorientation, &o, NULL);
+  p.fillRect (qw->rect (), pal.color (QPalette::Window));
+  QStyleOption opt;
+  opt.initFrom (qw);
+  opt.rect = qw->rect ();
+  opt.palette = pal;
+  opt.state &= ~(QStyle::State_MouseOver | QStyle::State_HasFocus);
+  if (o == XtorientHorizontal) opt.state |= QStyle::State_Horizontal;
+  else opt.state &= ~QStyle::State_Horizontal;
+  qw->style ()->drawControl (QStyle::CE_Splitter, &opt, &p, qw);
+}
+
+class GripFace : public QWidget
+{
+public:
+  GripFace (QWidget *parent, Widget w) : QWidget (parent), w_ (w) {}
+protected:
+  void paintEvent (QPaintEvent *) override { QPainter p (this); paint_grip (w_, this, p); }
+private:
+  Widget w_;
+};
+
 bool is_class (Widget w, void *rec)
 {
   if (!rec) return false;
@@ -310,7 +345,23 @@ QWidget *face_child (QWidget *canvas)
   return canvas->findChild<QWidget *> ("mq-xaw-face", Qt::FindDirectChildrenOnly);
 }
 
-QWidget *ensure_face (QWidget *canvas, Face face)
+/* keeps a face the size of its canvas: a parent can resize the widget
+ * (Paned lays its panes out again) without the canvas being painted */
+class FaceFollower : public QObject
+{
+public:
+  using QObject::QObject;
+protected:
+  bool eventFilter (QObject *o, QEvent *e) override
+  {
+    if (e->type () == QEvent::Resize)
+      if (auto *canvas = qobject_cast<QWidget *> (o))
+        if (QWidget *c = face_child (canvas)) c->setGeometry (canvas->rect ());
+    return false;
+  }
+};
+
+QWidget *ensure_face (QWidget *canvas, Face face, Widget w)
 {
   QWidget *c = face_child (canvas);
   if (c && c->property ("face").toInt () != (int) face) {
@@ -325,6 +376,9 @@ QWidget *ensure_face (QWidget *canvas, Face face)
       break;
     case SCROLLBAR:
       c = new QScrollBar (canvas);
+      break;
+    case GRIP:
+      c = new GripFace (canvas, w);
       break;
     case SME_LINE: {
       auto *f = new QFrame (canvas);
@@ -342,6 +396,10 @@ QWidget *ensure_face (QWidget *canvas, Face face)
     c->setAttribute (Qt::WA_TransparentForMouseEvents);
     c->setFocusPolicy (Qt::NoFocus);
     c->show ();
+    if (!canvas->property ("mq-face-follower").toBool ()) {
+      canvas->installEventFilter (new FaceFollower (canvas));
+      canvas->setProperty ("mq-face-follower", true);
+    }
   }
   if (c) c->setGeometry (canvas->rect ());
   return c;
@@ -449,7 +507,7 @@ void mq_xaw_sync (Widget w, QWidget *qw)
     sync_menu (w, qw);
     return;
   }
-  QWidget *c = ensure_face (qw, face);
+  QWidget *c = ensure_face (qw, face, w);
   if (!c) return;
   switch (face) {
   case LABEL: {
@@ -493,6 +551,9 @@ void mq_xaw_sync (Widget w, QWidget *qw)
     sb->setPalette (palette_for (w, sb, sw->scrollbar.foreground, w->core.background_pixel));
     break;
   }
+  case GRIP:
+    c->update ();
+    break;
   default:
     break;
   }
@@ -506,6 +567,7 @@ bool mq_xaw_paint (Widget w, QWidget *qw, QPainter &p)
   case NONE: return false;
   case LABEL: paint_label (w, qw, p); return true;
   case SCROLLBAR: paint_scrollbar (w, qw, p); return true;
+  case GRIP: paint_grip (w, qw, p); return true;
   case SIMPLE_MENU: paint_simple_menu (w, qw, p, mq_window_image (mq_window_for (w), false)); return true;
   default: paint_button (w, qw, p, face); return true;
   }

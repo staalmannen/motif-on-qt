@@ -303,6 +303,12 @@ void mq_foreign_initialize (Widget w, ArgList args, Cardinal n)
   const ForeignInfo *fi = info_of (w);
   if (!fi) return;
   for (const ForeignRes &fr : fi->resources) init_resource (w, (char *) w, fr.r, args, n, w);
+  /* a class resource of another name stored in Core's background (Athena's
+   * Grip: its foreground is its background): ours follows, as the later
+   * resource wins in Xt, so syncing Core keeps it */
+  for (const ForeignRes &fr : fi->resources)
+    if (fr.r->resource_offset == XtOffsetOf (WidgetRec, core.background_pixel) && strcmp (fr.r->resource_name, XtNbackground))
+      if (const ResDef *d = mq_find_res (w, XmNbackground)) mq_store (w, d, (XtArgVal) w->core.background_pixel);
   /* the class's translations under the program's own */
   if (const char *tm = w->core.widget_class->core_class.tm_table)
     if (XtTranslations t = XtParseTranslationTable (tm)) XtAugmentTranslations (w, t);

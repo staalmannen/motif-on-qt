@@ -373,3 +373,20 @@ Things that cost time once; check here before debugging something similar.
   `mq_style_draw_scrollbar` puts Qt's thumb where the toolkit's is by
   choosing range and page in pixels of Qt's groove (page = thumb length,
   value = thumb offset), so clicks still hit what is drawn.
+- Our Xt keeps a composite's children itself, but a foreign class may do
+  work in `insert_child` / `delete_child` (Athena's Paned makes and
+  destroys its grips there): call the parent's, as Xt does, after the
+  child's initialize and before its destroy. Our composite records get
+  no-op ones for classes to chain up to, and `composite.children` must
+  drop a destroyed child at once (no dangling pointer until the next sync).
+- Two resources can share one field: Athena's Grip stores its
+  `foreground` in Core's background. Ours must follow the class's value,
+  or syncing Core puts the window colour back.
+- A Qt face over a canvas (a QLabel is transparent) needs the canvas
+  filled with the widget's background first, or the surface's old
+  contents show through.
+- XView's controls are drawn by libolgx, so replacing its drawing
+  functions (`src/xview_qt/`) restyles every control at once; the
+  scroll bar keeps OPEN LOOK's moving elevator (line back, drag, line
+  forward), drawn as a short Qt scroll bar, so its clicks still mean what
+  XView's code expects.

@@ -302,7 +302,13 @@ protected:
       img = mq_window_image (win, true);
     }
     QPainter p (this);
-    if (qt_face) { mq_xaw_sync (w, this); return; }
+    if (qt_face) {
+      /* under the face (a QLabel is transparent): the widget's background,
+       * not whatever the surface held */
+      p.fillRect (pe->rect (), mq_color (w->core.background_pixel));
+      mq_xaw_sync (w, this);
+      return;
+    }
     /* Classic Athena drawing, or the style-paint fallback. */
     if (R (w)->klass->foreign && mq_xaw_paint (w, this, p)) return;
     if (img) {
