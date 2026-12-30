@@ -4102,6 +4102,13 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
     st->drawControl (QStyle::CE_SizeGrip, &o, &p, nullptr);
     break;
   }
+  case MQ_STYLE_WINDOW_FRAME: {
+    QStyleOptionFrame o;
+    o.rect = r; o.state = s; o.palette = pal;
+    o.lineWidth = st->pixelMetric (QStyle::PM_MdiSubWindowFrameWidth, nullptr, nullptr);
+    st->drawPrimitive (QStyle::PE_FrameWindow, &o, &p, nullptr);
+    break;
+  }
   case MQ_STYLE_BRANCH: {
     QStyleOption o;
     o.rect = r; o.palette = pal;
@@ -4234,6 +4241,60 @@ extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, in
   }
   if (pressed) o.state |= QStyle::State_Sunken;
   st->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_title_bar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                         int state, int part, int px, int py, int pw, int ph)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyle *st = QApplication::style ();
+  QStyleOptionTitleBar o;
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_ON) o.state |= QStyle::State_Active, o.titleBarState |= QStyle::State_Active;   /* styles read it from here */
+  o.palette.setCurrentColorGroup ((state & MQ_STYLE_ON) ? QPalette::Active : QPalette::Inactive);
+  o.titleBarFlags = Qt::SubWindow;
+  QStyle::SubControl sc = QStyle::SC_None;
+  switch (part) {
+  case MQ_TITLE_MENU: sc = QStyle::SC_TitleBarSysMenu; o.titleBarFlags |= Qt::WindowSystemMenuHint; break;
+  case MQ_TITLE_MINIMIZE: sc = QStyle::SC_TitleBarMinButton; o.titleBarFlags |= Qt::WindowMinimizeButtonHint; break;
+  case MQ_TITLE_MAXIMIZE: sc = QStyle::SC_TitleBarMaxButton; o.titleBarFlags |= Qt::WindowMaximizeButtonHint; break;
+  case MQ_TITLE_RESTORE: sc = QStyle::SC_TitleBarNormalButton; o.titleBarFlags |= Qt::WindowMinimizeButtonHint;
+    o.titleBarState |= Qt::WindowMinimized; break;
+  case MQ_TITLE_CLOSE: sc = QStyle::SC_TitleBarCloseButton; o.titleBarFlags |= Qt::WindowSystemMenuHint; break;
+  default: break;
+  }
+  /* the background: the whole bar, its label empty */
+  o.rect = QRect (x, y, w, h);
+  o.subControls = QStyle::SC_TitleBarLabel;
+  st->drawComplexControl (QStyle::CC_TitleBar, &o, &p, nullptr);
+  if (sc == QStyle::SC_None) return;
+  /* the button: where Qt would put it, moved onto the toolkit's button;
+     only the button is drawn, clipped to the toolkit's rectangle */
+  QRect qb = st->subControlRect (QStyle::CC_TitleBar, &o, sc, nullptr);
+  if (!qb.isValid ()) return;
+  QPoint dlt = QRect (px, py, pw, ph).center () - qb.center ();
+  p.setClipRect (QRect (px, py, pw, ph), Qt::IntersectClip);
+  p.translate (dlt);
+  o.subControls = sc;
+  if (state & (MQ_STYLE_SUNKEN | MQ_STYLE_HOVER)) {
+    o.activeSubControls = sc;
+    if (state & MQ_STYLE_SUNKEN) o.state |= QStyle::State_Sunken;
+    if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  }
+  /* styles paint the bar under the buttons too: keep only the button's
+     own rectangle of this second pass */
+  p.setClipRect (qb, Qt::IntersectClip);
+  st->drawComplexControl (QStyle::CC_TitleBar, &o, &p, nullptr);
 }
 
 extern "C" void mq_style_draw_dial (Display *, Drawable d, GC gc, int x, int y, int w, int h,

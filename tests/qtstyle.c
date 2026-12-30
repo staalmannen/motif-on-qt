@@ -123,6 +123,17 @@ int main (void)
   }
   CHECK (hs[0] != hs[1]);
   CHECK (hs[2] != hs[3]);
+  /* a sub-window title bar: active differs from inactive */
+  unsigned tb[2];
+  for (int k = 0; k < 2; k++) {
+    XFillRectangle (dpy, sl, gc, 0, 0, 200, 60);
+    mq_style_draw_title_bar (dpy, sl, gc, 0, 0, 200, 20, k ? MQ_STYLE_ON : 0, MQ_TITLE_BAR, 0, 0, 0, 0);
+    im = XGetImage (dpy, sl, 0, 0, 200, 60, AllPlanes, ZPixmap);
+    CHECK (im);
+    tb[k] = px (im, 100, 10);
+    XDestroyImage (im);
+  }
+  CHECK (tb[0] != tb[1]);
   XSetForeground (dpy, gc, 0);
   printf ("ok\n");
   return 0;
