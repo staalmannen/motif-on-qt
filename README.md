@@ -121,6 +121,12 @@ Qt.
 | --- | --- |
 | ![](docs/screenshots/xcolmix-xforms.png) | ![](docs/screenshots/xcolmix-qt.png) |
 
+Its objects are drawn with Qt's style and palette: buttons, check and
+radio buttons, text fields, choices and selects (Qt combo boxes),
+sliders, scroll bars, progress and fill sliders, counters and tab folder
+tabs; a colour the program gives an object stays its colour. Set
+`MOTIFQT_TOOLKIT_LOOK=1` for XForms' own look.
+
 Its popups (the classic `fl_dopup` ones of menus and choices, and the
 newer `fl_popup_do` ones of nmenus and selects) are Qt menus, its tooltips
 Qt tooltips, and its goodies Qt dialogs: alerts, questions, choices,

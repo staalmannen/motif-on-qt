@@ -117,3 +117,34 @@ xfq_message( int          kind,
     return r;
 }
 #endif
+
+/* Qt's style for XForms' objects, drawn into the window or pixmap XForms
+ * draws to now (flx->win, flx->gc: files that include flinternal.h) */
+#ifdef FL_VERSION
+/* the colour index of Qt's base (text field) colour, the last there is */
+#define XFQ_BASE_COL ( FL_MAX_COLS - 1 )
+
+static inline int
+xfq_look( void )
+{
+    return mq_use_qt_style( );
+}
+
+/* -1 for XForms' default colours (the style's own then), else the colour */
+static inline long
+xfq_rgb( FL_COLOR c )
+{
+    int r, g, b;
+
+    if ( c == FL_COL1 || c == FL_MCOL || c == FL_NoColor )
+        return -1;
+    fl_getmcolor( c, &r, &g, &b );
+    return ( ( long ) r << 16 ) | ( g << 8 ) | b;
+}
+
+static inline void
+xfq_draw( int kind, int state, int x, int y, int w, int h, long rgb )
+{
+    mq_style_draw( flx->display, flx->win, flx->gc, kind, state, x, y, w, h, rgb );
+}
+#endif

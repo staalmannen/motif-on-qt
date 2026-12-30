@@ -35,7 +35,8 @@ quit"` (see docs/testing.md).
   `src/xconn.cpp` the X connection fd XForms select()s on;
   `src/xforms_qt/` whole-file replacements of XForms sources (copies,
   changes marked "motif-on-qt:", the genuine file is then left out of the
-  build) giving it Qt's popups, tooltips, goodies and file dialog (xfq.h)
+  build) giving it Qt's popups, tooltips, goodies, file dialog, palette and
+  object faces (buttons, fields, choices, sliders, scroll bars ...; xfq.h)
 - `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
   pixrect headers, BDF fonts, clients), unmodified but for
   `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,
