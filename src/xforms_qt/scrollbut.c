@@ -62,7 +62,7 @@ draw_scrollbutton( FL_OBJECT * ob )
     /* in a scroll bar: the bar's end under this button, drawn by Qt
        (the slider draws the rest) */
 
-    if ( xfq_look( ) && ob->parent && ob->parent->objclass == FL_SCROLLBAR )
+    if ( ob->parent && ob->parent->objclass == FL_SCROLLBAR )
     {
         FL_OBJECT *p = ob->parent;
         int vert = *label == '8' || *label == '2',

@@ -118,7 +118,7 @@ draw_counter( FL_OBJECT * ob )
 
     /* motif-on-qt: Qt's look, in the same places */
 
-    if ( xfq_look( ) && FL_IS_UPBOX( ob->boxtype ) )
+    if ( FL_IS_UPBOX( ob->boxtype ) )
     {
         static const int part[ 4 ] = { OB0, OB1, OB2, OB3 };
         int st = ob->active ? 0 : MQ_STYLE_DISABLED;

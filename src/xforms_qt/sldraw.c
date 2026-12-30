@@ -202,7 +202,7 @@ fli_draw_slider( FL_OBJECT  * ob,
        has its knob; plain and nice sliders are Qt sliders, fill sliders
        and progress bars Qt progress bars. */
 
-    if ( xfq_look( ) )
+    /* (Qt's look) */
     {
         int vert = IS_VSLIDER( ob ),
             base = sltype & ~ ( FL_HOR_FLAG | FL_SCROLL_FLAG ),

@@ -124,12 +124,6 @@ xfq_message( int          kind,
 /* the colour index of Qt's base (text field) colour, the last there is */
 #define XFQ_BASE_COL ( FL_MAX_COLS - 1 )
 
-static inline int
-xfq_look( void )
-{
-    return mq_use_qt_style( );
-}
-
 /* -1 for XForms' default colours (the style's own then), else the colour */
 static inline long
 xfq_rgb( FL_COLOR c )

@@ -848,7 +848,7 @@ fli_init_colormap( int vmode )
     /* motif-on-qt: with Qt's look XForms' greys (the form background,
        the bevel colours, the inactive text) are the desktop palette's */
 
-    if ( xfq_look( ) )
+    /* (Qt's look) */
     {
         static const struct { FL_COLOR c; int role, mix; } map[ ] = {
             { FL_COL1,        MQ_PALETTE_WINDOW,        0 },
@@ -958,7 +958,7 @@ fli_init_colormap( int vmode )
     /* motif-on-qt: the base colour of Qt's text fields, for text drawn
        in them (input.c) */
 
-    if ( xfq_look( ) )
+    /* (Qt's look) */
     {
         unsigned int base = mq_style_palette( MQ_PALETTE_BASE );
 

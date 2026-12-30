@@ -59,8 +59,8 @@ enum {
 int mq_menu_popup (Display *dpy, MqMenu *menu, int x_root, int y_root, int min_width,
                    int at_id, const MqMenuZone *zones, int n_zones, int current_zone);
 
-/* Whether toolkits should use these menus: 1 unless the environment asks
- * for the toolkits' own (MOTIFQT_TOOLKIT_MENUS=1) */
+/* always 1; kept for code built against older versions, which asked the
+ * environment */
 int mq_use_qt_menus (void);
 
 #ifdef __cplusplus

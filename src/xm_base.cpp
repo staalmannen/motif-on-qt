@@ -309,8 +309,6 @@ protected:
       mq_xaw_sync (w, this);
       return;
     }
-    /* Classic Athena drawing, or the style-paint fallback. */
-    if (R (w)->klass->foreign && mq_xaw_paint (w, this, p)) return;
     if (img) {
       qreal d = img->devicePixelRatio ();
       QRectF src (pe->rect ().x () * d, pe->rect ().y () * d, pe->rect ().width () * d, pe->rect ().height () * d);

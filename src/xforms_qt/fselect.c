@@ -892,8 +892,7 @@ fl_show_fselector( const char * message,
        where fl_get_directory(), fl_get_filename() and a selection callback
        find it. */
 
-    if (    mq_use_qt_dialogs( )
-         && ! fs->fselect->attached
+    if (    ! fs->fselect->attached
          && ! ( fs->appcb[ 0 ] || fs->appcb[ 1 ] || fs->appcb[ 2 ] ) )
     {
         char start[ MAXFL + FL_FLEN + 2 ],

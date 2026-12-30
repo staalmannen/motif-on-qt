@@ -101,7 +101,7 @@ fl_show_choices( const char * msg,
     int i;
 
     /* motif-on-qt: a Qt message box with the choices as its buttons */
-    if ( mq_use_qt_dialogs( ) && numb >= 1 && numb <= 3 )
+    if ( numb >= 1 && numb <= 3 )
     {
         char b[ 256 ];
 

@@ -175,7 +175,7 @@ scrollbar_paint_anchor(sb, r, invoked)
     int               invoked;
 {
     sb_normalize_rect(sb, r);
-    if (mq_use_qt_style()) {
+    {
 	/* motif-on-qt: a Qt button with a bar, as a "to the start/end" button */
 	Graphics_info *g = sb->ginfo;
 	GC gc;
@@ -192,10 +192,7 @@ scrollbar_paint_anchor(sb, r, invoked)
 		      r->r_left + (vertical ? 3 : r->r_width / 2 - 1),
 		      r->r_top + (vertical ? r->r_height / 2 - 1 : 3),
 		      vertical ? r->r_width - 6 : 2, vertical ? 2 : r->r_height - 6, -1);
-    } else
-    olgx_draw_box(sb->ginfo, sb->window,
-		  r->r_left, r->r_top, r->r_width, r->r_height,
-		  invoked | OLGX_ERASE, TRUE);
+    }
     sb_normalize_rect(sb, r);
 }
 

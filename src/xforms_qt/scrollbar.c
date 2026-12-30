@@ -71,10 +71,7 @@ handle_scrollbar( FL_OBJECT * obj,
             break;
 
         case FL_DRAW :
-            if ( IsThin( obj->type ) && ! xfq_look( ) )
-                fl_draw_box( obj->boxtype, obj->x, obj->y, obj->w, obj->h,
-                             obj->col1, obj->bw );
-            /* fall through */
+            /* fall through (motif-on-qt: Qt draws thin bars' box too) */
 
         case FL_DRAWLABEL :
             fl_draw_object_label_outside( obj );

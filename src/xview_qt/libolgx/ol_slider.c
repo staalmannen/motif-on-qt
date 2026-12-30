@@ -31,55 +31,6 @@ void            olgx_draw_slider_control();
  * olgx_update_vertical_slider olgx_update_horizontal_slider
  */
 
-void
-/* motif-on-qt: the genuine one, renamed: the end of the file draws with Qt */
-xvq_own_olgx_draw_slider(info, win, x, y, width, oldval, newval, state)
-    Graphics_info  *info;
-    Window          win;
-    int             x, y, width, oldval, newval, state;
-{
-
-
-    if (state & OLGX_VERTICAL) {
-
-	/*
-	 * newval and oldval are incremented so that if the newval is 0 the
-	 * control will not be drawn after the bottom of the slider
-	 */
-
-	newval += HorizSliderControl_Width(info);
-	oldval += HorizSliderControl_Width(info);
-
-	/*
-	 * The width and height is subtracted from the width to make the
-	 * newval and oldval originate from the bottom for Vertical Gauges
-	 */
-
-	if (state & OLGX_UPDATE) 
-	    olgx_update_vertical_slider(info, win,
-					x, y, width, width - oldval,
-					width - newval, state);
-        else
-	    olgx_draw_vertical_slider(info, win,
-				      x, y, width, width - newval, state);
-	
-	if (state & OLGX_INACTIVE)	
-	   olgx_stipple_rect(info, win, x, y,HorizSliderControl_Height(info),width);
-
-    } else {  /* Horizontal Sliders */
-
-	if (state & OLGX_UPDATE) 
-	    olgx_update_horizontal_slider(info, win,
-					  x, y, width, oldval, newval, state);
-	else 
-	    olgx_draw_horizontal_slider(info, win,
-					x, y, width, newval, state);
-	if (state & OLGX_INACTIVE)	
-	   olgx_stipple_rect(info, win, x, y,width,HorizSliderControl_Height(info));
-    }
-}
-
-
 
 /*
  * olgx_draw_horizontal_slider
@@ -784,43 +735,6 @@ olgx_draw_vertical_slider(info, win, x, y, height, value, state)
 
 
 
-void
-/* motif-on-qt: the genuine one, renamed: the end of the file draws with Qt */
-xvq_own_olgx_draw_gauge(info, win, x, y, width, oldval, newval, state)
-    Graphics_info  *info;
-    Window          win;
-    int             x, y;
-    int             width;
-    int             newval, oldval;
-    int             state;
-
-{
-    if (state & OLGX_VERTICAL) {
-
-	/*
-	 * The width and height is subtracted from the width to make the
-	 * newval and oldval originate from the bottom for Vertical Gauges
-	 */
-
-	if (state & OLGX_UPDATE)
-	    olgx_update_vertical_gauge(info, win, x, y, width, width - oldval, 
-                                       width - newval);
-	else
-	    olgx_draw_vertical_gauge(info, win, x, y, width, width - newval);
-        if (state & OLGX_INACTIVE)	
-	   olgx_stipple_rect(info, win, x, y,Gauge_EndCapHeight(info),width);
-    } else { /* Horizontal Gauges */
-
-	if (state & OLGX_UPDATE)
-	    olgx_update_horiz_gauge(info, win, x, y, oldval, newval);
-	else
-	    olgx_draw_horiz_gauge(info, win, x, y, width, newval);
-
-        if (state & OLGX_INACTIVE)	
-           olgx_stipple_rect(info, win, x, y,width,Gauge_EndCapHeight(info));
-    }
-}
-
 
 void
 olgx_draw_horiz_gauge(info, win, x, y, width, value)
@@ -1183,10 +1097,6 @@ olgx_draw_slider(info, win, x, y, width, oldval, newval, state)
     int cw = HorizSliderControl_Width(info), ch = HorizSliderControl_Height(info);
     int st;
 
-    if (!xvq_look()) {
-        xvq_own_olgx_draw_slider(info, win, x, y, width, oldval, newval, state);
-        return;
-    }
     st = state & OLGX_INACTIVE ? MQ_STYLE_DISABLED : 0;
     if (state & OLGX_VERTICAL) {
         xvq_draw(info, win, MQ_STYLE_PANEL, 0, x, y, ch, width);
@@ -1212,10 +1122,6 @@ olgx_draw_gauge(info, win, x, y, width, oldval, newval, state)
 {
     int gh = Gauge_EndCapHeight(info), done;
 
-    if (!xvq_look()) {
-        xvq_own_olgx_draw_gauge(info, win, x, y, width, oldval, newval, state);
-        return;
-    }
     done = width > 0 ? (int) (10000.0 * newval / width) : 0;
     done = done < 0 ? 0 : done > 10000 ? 10000 : done;
     if (state & OLGX_VERTICAL) {

@@ -4486,9 +4486,5 @@ extern "C" int mq_style_font (char *family, int size)
   return f.pointSize () > 0 ? f.pointSize () : 10;
 }
 
-extern "C" int mq_use_qt_style (void)
-{
-  const char *e = getenv ("MOTIFQT_TOOLKIT_LOOK");
-  return !(e && *e && strcmp (e, "0") != 0);
-}
+extern "C" int mq_use_qt_style (void) { return 1; }   /* (for programs built before the switch went) */
 

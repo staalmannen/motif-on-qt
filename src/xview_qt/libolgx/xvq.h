@@ -1,19 +1,12 @@
 /* motif-on-qt: Qt's style for libolgx (XView's OPEN LOOK drawing).
  * The replacement files in src/xview_qt/ rename the genuine drawing
  * function to xvq_own_<name> and put one in front of it that draws with
- * Qt's style (include/mq_style.h), or calls the genuine one when the
- * environment asks for XView's own look (MOTIFQT_TOOLKIT_LOOK=1) and for
- * menu items, which XView's menus draw themselves. */
+ * Qt's style (include/mq_style.h), or calls the genuine one for menu
+ * items, which XView's menus draw themselves. */
 #ifndef XVQ_H
 #define XVQ_H
 
 #include <mq_style.h>
-
-static int
-xvq_look (void)
-{
-  return mq_use_qt_style ();
-}
 
 static GC
 xvq_gc (Graphics_info *info)

@@ -1191,7 +1191,7 @@ draw_select( FL_OBJECT * obj )
 
     /* motif-on-qt: Qt's combo box with the item in its text area */
 
-    if ( xfq_look( ) && ( FL_IS_UPBOX( obj->boxtype ) || obj->boxtype == FL_ROUNDED_BOX ) )
+    if ( ( FL_IS_UPBOX( obj->boxtype ) || obj->boxtype == FL_ROUNDED_BOX ) )
     {
         xfq_draw_select( obj, sp->sel ? sp->sel->label : NULL, sp->align,
                          sp->color, sp->style, sp->size );
@@ -1286,7 +1286,7 @@ draw_droplist( FL_OBJECT * obj )
 
     color = ( obj->belowmouse && sp->popup ) ? obj->col2 : obj->col1;
 
-    if ( xfq_look( ) && FL_IS_UPBOX( obj->boxtype ) && obj->w >= obj->h )
+    if ( FL_IS_UPBOX( obj->boxtype ) && obj->w >= obj->h )
     {
         xfq_draw_select( obj, sp->sel ? sp->sel->label : NULL, sp->align,
                          sp->color, sp->style, sp->size );

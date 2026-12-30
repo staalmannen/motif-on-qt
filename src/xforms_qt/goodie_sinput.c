@@ -46,44 +46,6 @@ typedef struct
 } FD_input;
 
 
-/***************************************
- ***************************************/
-
-static FD_input *
-create_input( const char * str1,
-              const char * defstr )
-{
-    FD_input *fdui = fl_calloc( 1, sizeof *fdui );
-    int oldy = fli_inverted_y;
-    int oldu = fl_get_coordunit( );
-
-    fli_inverted_y = 0;
-    fl_set_coordunit( FL_COORD_PIXEL );
-
-    fdui->form = fl_bgn_form( FL_FLAT_BOX, 460, 130 );
-
-    fdui->input = fl_add_input( FL_NORMAL_INPUT, 30, 50, 400, 30, str1 );
-    fl_set_input( fdui->input, defstr );
-
-    fdui->but = fl_add_button( FL_RETURN_BUTTON, 185, 94, 90, 27, "OK" );
-    fli_parse_goodies_label( fdui->but, FLOKLabel );
-
-    fl_set_form_hotobject( fdui->form, fdui->but );
-
-    fl_end_form( );
-
-    fli_handle_goodie_font( fdui->but, fdui->input );
-
-    fl_register_raw_callback( fdui->form, FL_ALL_EVENT,
-                              fli_goodies_preemptive );
-    fl_set_form_atclose( fdui->form, fl_goodies_atclose, fdui->but );
-
-    fli_inverted_y = oldy;
-    fl_set_coordunit( oldu );
-
-    return fdui;
-}
-
 static FD_input *fd_input = NULL;
 static char *ret_str = NULL;
 
@@ -98,48 +60,16 @@ fl_show_simple_input( const char * str1,
 {
     /* motif-on-qt: a Qt input dialog; there is no cancel here, so
        closing it gives back the default */
-    if ( mq_use_qt_dialogs( ) )
-    {
-        char *l = xfq_utf8( str1, -1, -1 ),
-             *d = xfq_utf8( defstr, -1, -1 ),
-             *r;
-
-        fli_safe_free( ret_str );
-        r = mq_input_dialog( flx->display, None, "Input", l, d, 0 );
-        ret_str = fl_strdup( r ? r : d );
-        free( r );
-        free( l );
-        free( d );
-        return ret_str;
-    }
-
-    if ( fd_input )
-    {
-        fl_hide_form( fd_input->form );
-        fl_free_form( fd_input->form );
-        fli_safe_free( fd_input );
-    }
-    else
-        fl_deactivate_all_forms( );
+    char *l = xfq_utf8( str1, -1, -1 ),
+         *d = xfq_utf8( defstr, -1, -1 ),
+         *r;
 
     fli_safe_free( ret_str );
-
-    fd_input = create_input( str1, defstr );
-
-    fl_show_form( fd_input->form, FL_PLACE_HOTSPOT, FL_TRANSIENT, "Input" );
-    fl_update_display( 0 );
-
-    while ( fl_do_only_forms( ) != fd_input->but )
-        /* empty */ ;
-
-    ret_str = fl_strdup( fl_get_input( fd_input->input ) );
-
-    fl_hide_form( fd_input->form );
-    fl_free_form( fd_input->form );
-    fli_safe_free( fd_input );
-
-    fl_activate_all_forms( );
-
+    r = mq_input_dialog( flx->display, None, "Input", l, d, 0 );
+    ret_str = fl_strdup( r ? r : d );
+    free( r );
+    free( l );
+    free( d );
     return ret_str;
 }
 

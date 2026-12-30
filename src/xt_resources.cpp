@@ -1035,13 +1035,12 @@ void XrmCombineDatabase (XrmDatabase source, XrmDatabase *target, Bool)
 void XrmDestroyDatabase (XrmDatabase db) { if (db && db != s_app_db) delete db; }
 void XrmSetDatabase (Display * a0_, XrmDatabase db) { MQ_FWD (XrmSetDatabase, a0_, a0_, db); if (db && db != s_app_db) { XrmMergeDatabases (db, &s_app_db); } }
 XrmDatabase XrmGetDatabase (Display * a0_) { MQ_FWD (XrmGetDatabase, a0_, a0_); return app_db (); }
-/* The server's resources: with Qt's style, the window colour XView takes
- * its panels' colour from (OpenWindows.WindowColor), so they match */
+/* The server's resources: Qt's window colour, which XView takes its
+ * panels' colour from (OpenWindows.WindowColor), so they match */
 char *XResourceManagerString (Display * a0_)
 {
   MQ_FWD (XResourceManagerString, a0_, a0_);
   static QByteArray res;
-  if (!mq_use_qt_style ()) return nullptr;
   if (res.isEmpty ())
     res = QByteArray ("OpenWindows.WindowColor: #")
           + QByteArray::number (mq_style_palette (MQ_PALETTE_WINDOW) | 0x1000000, 16).mid (1) + "\n";

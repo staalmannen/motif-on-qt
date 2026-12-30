@@ -1039,79 +1039,6 @@ olgx_draw_textscroll_button(info, win, x, y, state)
 
 
 
-void
-/* motif-on-qt: the genuine one, renamed: the end of the file draws with Qt */
-xvq_own_olgx_draw_numscroll_button(info, win, x, y, state)
-    Graphics_info  *info;
-    Window          win;
-    int             x, y, state;
-
-{
-
-    char            string[2];
-    int             width, height, arr_x, arr_y;
-
-    width = height = TextScrollButton_Height(info);
-
-    if (width < 20) {
-
-	arr_y = 3;
-	arr_x = (width / 3) - 1;
-
-    } else {
-
-	arr_y = 5;
-	arr_x = 7;
-
-    }
-
-
-    if (!info->three_d) {	/* draw 2-D */
-
-	if (state & OLGX_ERASE)
-	    XClearArea(info->dpy, win,x, y,
-                           NumScrollButton_Width(info), height,0);
-
-	if (state & OLGX_SCROLL_FORWARD)
-	    string[0] = NUMERIC_SCROLL_BUTTON_RIGHT_INV;
-
-	else if (state & OLGX_SCROLL_BACKWARD)
-	    string[0] = NUMERIC_SCROLL_BUTTON_LEFT_INV;
-
-	else
-	    string[0] = NUMERIC_SCROLL_BUTTON_NORMAL;
-
-	XDrawString(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, string, 1);
-
-    } else {			/* draw 3-D */
-
-	olgx_draw_box(info, win, x, y, width, height,
-                      (state & OLGX_SCROLL_BACKWARD) ?
-		       OLGX_INVOKED : OLGX_NORMAL, 0);
-	olgx_draw_box(info, win, x + width, y, width, height,
-		      (state & OLGX_SCROLL_FORWARD) ?
-		      OLGX_INVOKED : OLGX_NORMAL, 0);
-	olgx_draw_menu_mark(info, win, x + arr_x, y + arr_y,
-			    OLGX_VERT_BACK_MENU_MARK | OLGX_INVOKED & ~OLGX_INACTIVE, 1);
-	olgx_draw_menu_mark(info, win, x + arr_x + width, y + arr_y,
-			    OLGX_VERT_MENU_MARK | OLGX_INVOKED & ~OLGX_INACTIVE, 1);
-
-    }
-
-    if (state & OLGX_INACTIVE)
-	olgx_stipple_rect(info, win, x, y, NumScrollButton_Width(info),
-			  NumScrollButton_Height(info));
-
-    if (state & OLGX_SCROLL_NO_FORWARD)
-	olgx_stipple_rect(info, win, x + TextScrollButton_Width(info) - 1, y,
-			  TextScrollButton_Width(info),
-			  NumScrollButton_Height(info));
-
-    if (state & OLGX_SCROLL_NO_BACKWARD)
-	olgx_stipple_rect(info, win, x, y,
-			  TextScrollButton_Width(info) - 2,
-			  NumScrollButton_Height(info));
-}
 
 static void
 olgx_draw_diamond_mark(info, win, x, y, state)
@@ -1823,7 +1750,7 @@ olgx_draw_button(info, win, x, y, width, height, label, state)
 {
     int h, st, inside_width;
 
-    if (!xvq_look() || (state & OLGX_MENU_ITEM)) {
+    if (state & OLGX_MENU_ITEM) {   /* XView's menus draw their items themselves */
         xvq_own_olgx_draw_button(info, win, x, y, width, height, label, state);
         return;
     }
@@ -1872,7 +1799,7 @@ olgx_draw_abbrev_button(info, win, x, y, state)
 {
     int w, h, a;
 
-    if (!xvq_look() || (state & OLGX_MENU_ITEM)) {
+    if (state & OLGX_MENU_ITEM) {   /* XView's menus draw their items themselves */
         xvq_own_olgx_draw_abbrev_button(info, win, x, y, state);
         return;
     }
@@ -1895,10 +1822,6 @@ olgx_draw_numscroll_button(info, win, x, y, state)
 {
     int w, h, a, i;
 
-    if (!xvq_look()) {
-        xvq_own_olgx_draw_numscroll_button(info, win, x, y, state);
-        return;
-    }
     w = TextScrollButton_Height(info);
     h = NumScrollButton_Height(info);
     a = w / 2;

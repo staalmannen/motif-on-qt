@@ -477,7 +477,7 @@ olgx_draw_choice_item(info, win, x, y, width, height, label, state)
 {
     int st;
 
-    if (!xvq_look() || (state & OLGX_MENU_ITEM)) {
+    if (state & OLGX_MENU_ITEM) {   /* XView's menus draw their items themselves */
         xvq_own_olgx_draw_choice_item(info, win, x, y, width, height, label, state);
         return;
     }

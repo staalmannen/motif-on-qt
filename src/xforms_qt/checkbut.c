@@ -46,8 +46,7 @@ draw_checkbutton( FL_OBJECT * ob )
     FL_Coord xx,
              yy,
              ww,
-             hh,
-             bw = FL_abs( ob->bw );
+             hh;
     FL_BUTTON_STRUCT * sp = ob->spec;
 
     if ( sp->event == FL_ENTER || sp->event == FL_LEAVE )
@@ -59,14 +58,10 @@ draw_checkbutton( FL_OBJECT * ob )
     xx = ob->x + 4.5;
     yy = ob->y + ( ob->h - hh ) / 2;
 
-    if ( xfq_look( ) )        /* motif-on-qt: Qt's check box */
-        xfq_draw( MQ_STYLE_CHECK, ( sp->val ? MQ_STYLE_ON : 0 )
-                                  | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
-                  xx, yy, ww, hh, -1 );
-    else if ( sp->val )
-        fli_draw_checkbox( FL_DOWN_BOX, xx, yy, ww, hh, ob->col2, bw );
-    else
-        fli_draw_checkbox( FL_UP_BOX, xx, yy, ww, hh, ob->col1, bw );
+    /* motif-on-qt: Qt's check box */
+    xfq_draw( MQ_STYLE_CHECK, ( sp->val ? MQ_STYLE_ON : 0 )
+                              | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
+              xx, yy, ww, hh, -1 );
 
     if ( fl_is_inside_lalign( ob->align ) )
         fl_draw_text( FL_ALIGN_LEFT, xx + ww + 1, ob->y, ob->w - ww - 3, ob->h,

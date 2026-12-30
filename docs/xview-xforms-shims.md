@@ -39,8 +39,7 @@ can mix toolkits and the headless hooks (`MOTIFQT_AUTOQUIT`, `MOTIFQT_SCREENSHOT
 **Current (transition):** Genuine libXaw 1.0.16 + libXmu sources under `src/xaw/` and
 `src/xmu/` run as foreign classes via `xt_foreign.cpp`. Drawing goes through our Xlib.
 Selected widgets (Label, Command, Toggle, MenuButton, Repeater, Scrollbar, SimpleMenu)
-optionally receive Qt-style faces from `xaw_qt.cpp` (`MOTIFQT_XAW_CLASSIC=1` restores
-classic drawing).
+receive Qt-style faces from `xaw_qt.cpp`.
 
 **Target (thin shims):** Replace the foreign-class path for the core set with Motif-style
 `MqClass` implementations that own Qt widgets/layouts, keep the Xt instance records in

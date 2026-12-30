@@ -116,40 +116,10 @@ fli_show_tooltip( const char * s,
         return;
 
     /* motif-on-qt: Qt's tooltip, at the point XForms puts its own */
-    if ( mq_use_qt_tooltips( ) )
-    {
-        char *t = xfq_utf8( s, -1, -1 );
+    char *t = xfq_utf8( s, -1, -1 );
 
-        mq_tooltip_show( flx->display, x, y, t );
-        free( t );
-        return;
-    }
-
-    create_it( );
-
-    extra =
-           1 + ( tip->boxtype != FL_FLAT_BOX && tip->boxtype != FL_BORDER_BOX );
-    fl_get_string_dimension( tip->fntstyle, tip->fntsize,
-                             s, strlen( s ), &maxw, &maxh );
-
-    maxw += 7 + extra;
-    maxh += 7 + extra;
-
-    if ( maxw > 800 )
-        maxw = 800;
-    if ( maxh > 800 )
-        maxh = 800;
-
-    fl_freeze_form( tip->tooltipper );
-    fl_set_form_geometry( tip->tooltipper, x, y, maxw, maxh );
-    fl_set_object_label( tip->text, s );
-    fl_unfreeze_form( tip->tooltipper );
-
-    if ( ! tip->tooltipper->visible )
-        fl_show_form( tip->tooltipper, FL_PLACE_GEOMETRY | FL_FREE_SIZE,
-                      FL_NOBORDER, "Tooltip" );
-
-    fl_update_display( 1 );
+    mq_tooltip_show( flx->display, x, y, t );
+    free( t );
 }
 
 
@@ -159,10 +129,7 @@ fli_show_tooltip( const char * s,
 void
 fli_hide_tooltip( void )
 {
-    if ( mq_use_qt_tooltips( ) )
-        mq_tooltip_hide( );
-    if ( tip && tip->tooltipper->visible )
-        fl_hide_form( tip->tooltipper );
+    mq_tooltip_hide( );
 }
 
 

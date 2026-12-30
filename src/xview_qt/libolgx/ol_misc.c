@@ -155,102 +155,6 @@ olgx_draw_pushpin(info, win, x, y, type)
  * Render a 3D check box.
  */
 
-void
-/* motif-on-qt: the genuine one, renamed: the end of the file draws with Qt */
-xvq_own_olgx_draw_check_box(info, win, x, y, state)
-    Graphics_info  *info;
-    Window          win;
-    int             x, y, state;
-{
-    XTextItem       item;
-    int             top_color, bottom_color, fill_color;
-    char            string[2];
-
-    item.nchars = 1;
-    item.font = None;
-    item.chars = string;
-    item.delta = 0;
-
-    if (!(state & OLGX_CHECKED)) {
-        XClearArea(info->dpy,win,x,y,CheckBox_Width(info),CheckBox_Height(info),0);
-    }
-
-    if (info->three_d) { /* 3D */
-
-	if (state & OLGX_INVOKED) {
-
-	    fill_color = OLGX_BG2;
-	    top_color = OLGX_BG3;
-	    bottom_color = OLGX_WHITE;
-
-	} else {
-
-	    fill_color = OLGX_BG1;
-	    top_color = OLGX_WHITE;
-	    bottom_color = OLGX_BG3;
-
-	}
-
-	/* draw the upper left part */
-
-	string[0] = UNCHECKED_BOX_UL;
-	XDrawText(info->dpy, win, info->gc_rec[top_color]->gc, x, y, &item, 1);
-
-	/* draw the lower right part */
-
-	string[0] = UNCHECKED_BOX_LR;
-	XDrawText(info->dpy, win, info->gc_rec[bottom_color]->gc, x, y, &item, 1);
-
-    } else {			/* 2d */
-
-	string[0] = UNCHECKED_BOX_OUTLINE;
-	XDrawText(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, &item, 1);
-    }
-
-
-    if (state & OLGX_CHECKED) {
-
-	/* draw the check mark */
-
-	string[0] = CHECK_MARK;
-	XDrawText(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, &item, 1);
-
-	/* fill the check box */
-
-	string[0] = CHECKED_BOX_FILL;
-	XDrawText(info->dpy, win, info->three_d ? info->gc_rec[fill_color]->gc :
-		  info->gc_rec[OLGX_WHITE]->gc,
-		  x, y, &item, 1);
-
-    } else {
-
-	/*
-	 * Clear the outside of the check box. This removes any pieces of a
-	 * check mark that stick outside the check box proper.
-	 */
-
-/*
-	string[0] = CHECK_BOX_CLEAR_FILL;
-	XDrawText(info->dpy, win, info->three_d ? info->gc_rec[OLGX_BG1]->gc :
-		  info->gc_rec[OLGX_WHITE]->gc,
-		  x, y, &item, 1);
-*/
-	/*
-	 * fill the check box.
-	 */
-
-	string[0] = UNCHECKED_BOX_FILL;
-	XDrawText(info->dpy, win, info->three_d ? info->gc_rec[fill_color]->gc :
-		  info->gc_rec[OLGX_WHITE]->gc,
-		  x, y, &item, 1);
-
-    }
-
-    if (state & OLGX_INACTIVE)
-	olgx_stipple_rect(info, win, x, y, CheckBox_Width(info),
-			  CheckBox_Height(info));
-
-}
 
 /*
  * Keep this function here. It's only one line, but later on it will handle
@@ -282,10 +186,6 @@ olgx_draw_check_box(info, win, x, y, state)
 {
     int w, h;
 
-    if (!xvq_look()) {
-        xvq_own_olgx_draw_check_box(info, win, x, y, state);
-        return;
-    }
     w = CheckBox_Width(info);
     h = CheckBox_Height(info);
     xvq_draw(info, win, MQ_STYLE_PANEL, 0, x, y, w, h);

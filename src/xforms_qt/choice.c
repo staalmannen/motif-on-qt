@@ -79,7 +79,7 @@ draw_choice( FL_OBJECT * ob )
 
     c1 = ob->belowmouse ? FL_CHOICE_MCOL : ob->col1;
 
-    if ( xfq_look( ) && ( ob->boxtype == FL_UP_BOX || ob->boxtype == FL_ROUNDED_BOX ) )
+    if ( ( ob->boxtype == FL_UP_BOX || ob->boxtype == FL_ROUNDED_BOX ) )
     {
         int rx, ry, rw, rh;
 
@@ -159,7 +159,7 @@ draw_droplist_choice( FL_OBJECT * ob )
 
     /* motif-on-qt: Qt's combo box, the text left of its arrow */
 
-    if ( xfq_look( ) && ( ob->boxtype == FL_UP_BOX || ob->boxtype == FL_ROUNDED_BOX ) )
+    if ( ( ob->boxtype == FL_UP_BOX || ob->boxtype == FL_ROUNDED_BOX ) )
     {
         int rx, ry, rw, rh;
 

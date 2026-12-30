@@ -21,8 +21,8 @@ void mq_tooltip_hide (void);
  * tests */
 char *mq_tooltip_text (void);
 
-/* Whether toolkits should use these tooltips: 1 unless the environment
- * asks for the toolkits' own (MOTIFQT_TOOLKIT_TOOLTIPS=1) */
+/* always 1; kept for code built against older versions, which asked the
+ * environment */
 int mq_use_qt_tooltips (void);
 
 #ifdef __cplusplus

@@ -50,94 +50,6 @@ typedef struct
 static FD_alert *fd_alert;
 
 
-/***************************************
- ***************************************/
-
-static FD_alert *
-create_alert( const char * title,
-              const char * msg )
-{
-    FD_alert *fdui = fl_calloc( 1, sizeof *fdui );
-    int oldy = fli_inverted_y;
-    int oldu = fl_get_coordunit( );
-    int style,
-        size;
-    int w_tit = 0,
-        h_tit = 0,
-        w_msg = 0,
-        h_msg = 0,
-        w_but = 0,
-        h_but;
-    int box_w,
-        box_h,
-        but_w;
-    char but_text[ 256 ] = "Dismiss";
-
-    fli_inverted_y = 0;
-    fl_set_coordunit( FL_COORD_PIXEL );
-
-    fli_get_goodies_font( &style, &size );
-
-    if ( title )
-        fl_get_string_dimension( FL_BOLD_STYLE, FL_NORMAL_SIZE,
-                                 title, strlen( title ), &w_tit, &h_tit );
-
-    if ( msg )
-        fl_get_string_dimension( style, size, msg, strlen( msg ),
-                                 &w_msg, &h_msg );
-
-    fl_get_resource( FLAlertDismissLabel, NULL, FL_STRING, NULL,
-                     but_text, 256 );
-
-    fl_get_string_dimension( style, size, but_text, strlen( but_text ),
-                             &w_but, &h_but );
-
-    but_w = FL_max( 90, w_but + 20 );
-
-    box_w = FL_max( 400, FL_max( FL_max( w_tit, w_msg ), but_w ) + 80 );
-    box_h = FL_max( h_tit + 20, 30 ) + 5 + h_msg + 30 + h_but + 20;
-
-    fdui->form = fl_bgn_form( FL_FLAT_BOX, box_w, box_h );
-    fl_set_form_title( fdui->form, "Alert" );
-
-    fli_get_goodie_title( fdui->form, FLAlertTitle );
-
-    fdui->title = fl_add_box( FL_FLAT_BOX, 60, 10, box_w - 80, h_tit,
-                              title ? title : "" );
-    fl_set_object_lstyle( fdui->title, FL_BOLD_STYLE );
-    fl_set_object_lsize( fdui->title, FL_NORMAL_SIZE );
-
-    fli_add_warn_icon( 8, h_tit + 20 - 15, 35, 35 );
-
-    fl_add_box( FL_FLAT_BOX, 50, h_tit + 20, box_w - 60, 5, "@DnLine" );
-
-    fdui->str = fl_add_text( FL_FLAT_BOX, 60, h_tit + 35,
-                             box_w - 80, h_msg + 10, msg ? msg : "" );
-    fl_set_object_lalign( fdui->str, FL_ALIGN_CENTER );
-    fl_set_object_lstyle( fdui->str, style );
-    fl_set_object_lsize( fdui->str, size );
-
-    fdui->but = fl_add_button( FL_RETURN_BUTTON, ( box_w - but_w ) / 2,
-                               box_h - h_but - 20, but_w, h_but + 10,
-                               but_text );
-    fl_set_object_lstyle( fdui->but, style );
-    fl_set_object_lsize( fdui->but, size );
-
-    fl_set_form_hotobject( fdui->form, fdui->but );
-
-    fl_end_form( );
-
-    fl_register_raw_callback( fdui->form, FL_ALL_EVENT,
-                              fli_goodies_preemptive );
-    fl_set_form_atclose( fdui->form, fl_goodies_atclose, fdui->but );
-    fdui->form->fdui = fdui;
-
-    fli_inverted_y = oldy;
-    fl_set_coordunit( oldu );
-
-    return fdui;
-}
-
 
 /***************************************
  ***************************************/
@@ -148,41 +60,13 @@ show_it( const char * title,
          int          c )
 {
     /* motif-on-qt: a Qt warning box */
-    if ( mq_use_qt_dialogs( ) )
-    {
-        char b1[ 256 ], b2[ 256 ];
-        const char *but = xfq_resource( FLAlertDismissLabel, "Dismiss", b1 );
+    char b1[ 256 ], b2[ 256 ];
+    const char *but = xfq_resource( FLAlertDismissLabel, "Dismiss", b1 );
 
-        xfq_message( MQ_MESSAGE_WARNING,
-                     title && *title ? title
-                                     : xfq_resource( FLAlertTitle, "Alert", b2 ),
-                     msg, &but, 1, 0 );
-        return;
-    }
-
-    if ( fd_alert )
-    {
-        fl_hide_form( fd_alert->form );
-        fl_free_form( fd_alert->form );
-        fd_alert = NULL;
-    }
-
-    fl_deactivate_all_forms( );
-
-    fd_alert = create_alert( title, msg );
-
-    fl_show_form( fd_alert->form, c ? FL_PLACE_CENTER : FL_PLACE_HOTSPOT,
-                  FL_TRANSIENT, fd_alert->form->label );
-
-    fl_update_display( 1 );
-
-    while ( fl_do_only_forms( ) != fd_alert->but )
-        /* empty */ ;
-
-    fl_hide_form( fd_alert->form );
-    fl_free_form( fd_alert->form );
-    fli_safe_free( fd_alert );
-    fl_activate_all_forms( );
+    xfq_message( MQ_MESSAGE_WARNING,
+                 title && *title ? title
+                                 : xfq_resource( FLAlertTitle, "Alert", b2 ),
+                 msg, &but, 1, 0 );
 }
 
 

@@ -970,12 +970,7 @@ fl_popup_do( FL_POPUP * popup )
     }
 
     /* motif-on-qt: Qt's menu instead of XForms' popup window */
-    if ( mq_use_qt_menus( ) )
-        return xfq_popup_do( popup );
-
-    draw_popup( popup );
-
-    return popup_interaction( popup );
+    return xfq_popup_do( popup );
 }
 
 

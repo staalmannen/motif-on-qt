@@ -60,21 +60,10 @@ draw_roundbutton( FL_OBJECT * ob )
     xx = ob->x + rr + 4.1;
     yy = ob->y + 0.5 * ob->h;
 
-    if ( xfq_look( ) )        /* motif-on-qt: Qt's radio button */
-        xfq_draw( MQ_STYLE_RADIO, ( sp->val ? MQ_STYLE_ON : 0 )
-                                  | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
-                  xx - rr, yy - rr, 2 * rr + 1, 2 * rr + 1, -1 );
-    else
-    {
-    fl_circf( xx, yy, rr, ob->col1 );
-    fl_circ( xx, yy, rr, FL_BLACK );
-    }
-
-    if ( sp->val && ! xfq_look( ) )
-    {
-        fl_circf( xx, yy, ( int ) ( 0.8 * rr ), ob->col2 );
-        fl_circ(  xx, yy, ( int ) ( 0.8 * rr ), FL_BLACK );
-    }
+    /* motif-on-qt: Qt's radio button */
+    xfq_draw( MQ_STYLE_RADIO, ( sp->val ? MQ_STYLE_ON : 0 )
+                              | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
+              xx - rr, yy - rr, 2 * rr + 1, 2 * rr + 1, -1 );
 
     if ( fl_is_center_lalign( ob->align ) )
         fl_draw_text( FL_ALIGN_LEFT, xx + rr + 1, ob->y, 0, ob->h,

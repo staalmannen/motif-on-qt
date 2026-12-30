@@ -65,29 +65,10 @@ draw_round3dbutton( FL_OBJECT * ob )
     if ( rr < bw / 2 )
         rr = bw / 2 + 1;
 
-#if 1
-    if ( xfq_look( ) )        /* motif-on-qt: Qt's radio button */
-        xfq_draw( MQ_STYLE_RADIO, ( sp->val ? MQ_STYLE_ON : 0 )
-                                  | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
-                  xx - rr, yy - rr, 2 * rr + 1, 2 * rr + 1, -1 );
-    else
-    fl_draw_box( FL_OVAL3D_DOWNBOX, xx - rr, yy - rr,
-                 2 * rr, 2 * rr, ob->col1, ob->bw );
-#else
-    olw = fl_get_linewidth( );
-    fl_linewidth( bw );
-    fl_arc( xx, yy, rr - bw / 2, 450, 2250, FL_BOTTOM_BCOL );
-    fl_arc( xx, yy, rr - bw / 2, 0, 450, FL_TOP_BCOL );
-    fl_arc( xx, yy, rr - bw / 2, 2250, 3600, FL_TOP_BCOL );
-    fl_linewidth( olw );
-
-    if ( fli_dithered( fl_vmode ) )
-        fl_arc( xx, yy, rr - bw / 2, 0, 3600, FL_BLACK );
-#endif
-
-    if ( sp->val && ! xfq_look( ) )
-        fl_circf( xx, yy, ( int ) FL_max( 1, 0.85 * rr - 1.0 - 0.5 * bw ),
-                  ob->col2 );
+    /* motif-on-qt: Qt's radio button */
+    xfq_draw( MQ_STYLE_RADIO, ( sp->val ? MQ_STYLE_ON : 0 )
+                              | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
+              xx - rr, yy - rr, 2 * rr + 1, 2 * rr + 1, -1 );
 
     if ( fl_is_center_lalign( ob->align ) )
         fl_draw_text( FL_ALIGN_LEFT, xx + rr + 1, ob->y, 0, ob->h,

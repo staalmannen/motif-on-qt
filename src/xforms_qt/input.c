@@ -272,7 +272,7 @@ draw_input( FL_OBJECT * obj )
 
     col = obj->focus ? obj->col2 : obj->col1;
 
-    if (    xfq_look( ) && obj->boxtype == FL_DOWN_BOX
+    if (    obj->boxtype == FL_DOWN_BOX
          && ( col == FL_COL1 || col == FL_MCOL ) )
     {
         col = XFQ_BASE_COL;

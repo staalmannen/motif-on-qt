@@ -90,8 +90,7 @@ fli_draw_button( FL_OBJECT * obj )
 
     /* motif-on-qt: a tab folder's tabs as Qt's tabs */
 
-    if (    xfq_look( )
-         && (    obj->boxtype == FL_TOPTAB_UPBOX
+    if (    (    obj->boxtype == FL_TOPTAB_UPBOX
               || obj->boxtype == FL_SELECTED_TOPTAB_UPBOX
               || obj->boxtype == FL_BOTTOMTAB_UPBOX
               || obj->boxtype == FL_SELECTED_BOTTOMTAB_UPBOX ) )
@@ -117,8 +116,7 @@ fli_draw_button( FL_OBJECT * obj )
        colour, if it set one, as the button's); a return button is Qt's
        default button, without the arrow */
 
-    if (    xfq_look( )
-         && obj->boxtype == FL_UP_BOX
+    if (    obj->boxtype == FL_UP_BOX
          && obj->type != FL_HIDDEN_BUTTON
          && obj->type != FL_HIDDEN_RET_BUTTON )
     {
