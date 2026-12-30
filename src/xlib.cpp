@@ -4346,6 +4346,11 @@ extern "C" void mq_style_draw_dial (Display *, Drawable d, GC gc, int x, int y, 
   o.minimum = 0; o.maximum = range; o.singleStep = 1; o.pageStep = range / 10;
   o.sliderPosition = o.sliderValue = qRound (pos * range);
   o.dialWrapping = false;
+  if (state & MQ_STYLE_ON) {
+    o.subControls |= QStyle::SC_DialTickmarks;
+    o.tickInterval = range / 20;
+    o.notchTarget = 3.75;
+  }
   o.upsideDown = true;   /* QDial's own default: minimum at the left */
   QApplication::style ()->drawComplexControl (QStyle::CC_Dial, &o, &p, nullptr);
 }

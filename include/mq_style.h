@@ -98,7 +98,8 @@ void mq_style_draw_slider (Display *dpy, Drawable d, GC gc, int x, int y, int wi
                            int vertical, int handle_center, int ticks, int pressed, int state);
 
 /* A dial (knob) whose pointer is at angle_deg degrees, measured clockwise
- * from straight down, as FLTK measures it. Qt's dial covers 30..330. */
+ * from straight down, as FLTK measures it. Qt's dial covers 30..330.
+ * MQ_STYLE_ON: with notches (tick marks). */
 void mq_style_draw_dial (Display *dpy, Drawable d, GC gc, int x, int y, int width, int height,
                          double angle_deg, int state);
 
