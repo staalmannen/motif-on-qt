@@ -121,6 +121,17 @@ Qt.
 | --- | --- |
 | ![](docs/screenshots/xcolmix-xforms.png) | ![](docs/screenshots/xcolmix-qt.png) |
 
+Its popups (the classic `fl_dopup` ones of menus and choices, and the
+newer `fl_popup_do` ones of nmenus and selects) are Qt menus, its tooltips
+Qt tooltips, and its goodies Qt dialogs: alerts, questions, choices,
+messages and input boxes are Qt message and input boxes, the file
+selector is Qt's file dialog and the colour chooser Qt's colour dialog.
+XForms' meaning is kept (titles, lines, check and radio items, sub-popups,
+callbacks, default buttons, `fl_get_filename`). These are replacement
+files in `src/xforms_qt/`; the genuine sources stay as they are. Set
+`MOTIFQT_TOOLKIT_MENUS=1`, `MOTIFQT_TOOLKIT_TOOLTIPS=1` or
+`MOTIFQT_TOOLKIT_DIALOGS=1` for XForms' own.
+
 XForms' form designer, fdesign, comes along (installed in motif-on-qt's
 libdir, and on PATH under `motif-on-qt-env`): builds that run
 `fdesign -convert x.fd` to generate their form code, such as mancala's,

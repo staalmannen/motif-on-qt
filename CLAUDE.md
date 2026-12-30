@@ -32,7 +32,10 @@ quit"` (see docs/testing.md).
 - `src/xforms/` the genuine XForms 1.2.4 library (LGPL), unmodified, on our
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
   there); `src/fdesign/` its form designer (installed in our libdir's bin/);
-  `src/xconn.cpp` the X connection fd XForms select()s on
+  `src/xconn.cpp` the X connection fd XForms select()s on;
+  `src/xforms_qt/` whole-file replacements of XForms sources (copies,
+  changes marked "motif-on-qt:", the genuine file is then left out of the
+  build) giving it Qt's popups, tooltips, goodies and file dialog (xfq.h)
 - `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
   pixrect headers, BDF fonts, clients), unmodified but for
   `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,

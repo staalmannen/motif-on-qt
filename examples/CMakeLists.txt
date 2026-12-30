@@ -74,6 +74,11 @@ if (MQ_BUILD_XVIEW)
     TIMEOUT 10)
 endif ()
 target_link_libraries (xforms_hello PRIVATE forms)
+# XForms' popups and goodies on Qt's menus and dialogs (src/xforms_qt/)
+motif_program (xformsqt_test ${CMAKE_SOURCE_DIR}/tests/xformsqt.c)
+target_link_libraries (xformsqt_test PRIVATE forms)
+set_tests_properties (xformsqt_test PROPERTIES TIMEOUT 30 ENVIRONMENT
+  "QT_QPA_PLATFORM=offscreen;MOTIFQT_SCRIPT=wait 500\\;dialog Yes\\;wait 300\\;popup Gamma\\;wait 300\\;popup Beta/Two\\;wait 300\\;popup Alpha\\;wait 300\\;popup Second\\;wait 300\\;dialog Ada\\;wait 300\\;dialog Two\\;wait 300\\;file /etc/hosts")
 # a scripted click on Quit must end them through their own callbacks
 # (notify_stop, fl_finish): the auto-quit comes after the test's timeout
 foreach (t xforms_hello)
