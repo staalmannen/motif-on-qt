@@ -2490,34 +2490,12 @@ char_position(caret_offset, font, str, balance_beam)
 }
 
 
+/* motif-on-qt: Qt's line edit scrolls itself; no OPEN LOOK arrows */
 static void
 draw_scroll_btn(ip, state)
     register Item_info *ip;
     int		state;
 {
-    register Text_info *dp = TEXT_FROM_ITEM(ip);
-    Xv_Drawable_info *info;
-    Xv_Window	    pw;
-
-    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	if (state & OLGX_SCROLL_BACKWARD) {
-	    /* Draw left scrolling button */
-	    olgx_draw_textscroll_button(ip->panel->ginfo, xv_xid(info),
-		ip->value_rect.r_left,
-		ip->value_rect.r_top +
-		    (ip->value_rect.r_height - dp->scroll_btn_height) / 2,
-		state);
-	} else {
-	    /* Draw right scrolling button */
-	    olgx_draw_textscroll_button(ip->panel->ginfo, xv_xid(info),
-		ip->value_rect.r_left + ip->value_rect.r_width -
-		    (dp->scroll_btn_width - SCROLL_BTN_GAP),
-		ip->value_rect.r_top +
-		    (ip->value_rect.r_height - dp->scroll_btn_height) / 2,
-		state);
-	}
-    PANEL_END_EACH_PAINT_WINDOW
 }
 
 /*
@@ -2572,291 +2550,30 @@ paint_box(ip, pw)
 #endif	/* PAINT_BOX */
 
 
+/* motif-on-qt: Qt's line edit has the caret */
 static void
 paint_caret(ip, on)
     Item_info      *ip;
     int             on;
 {
-    register Panel_info *panel = ip->panel;
-    register Text_info *dp = TEXT_FROM_ITEM(ip);
-    Display	   *display;
-    XGCValues	    gc_values;
-    Xv_Drawable_info *info;
-    int		    max_x;
-    Rect           *r;
-    int             painted_caret_offset;
-    Xv_Window       pw;
-    XID		    pw_xid;
-    char	    str[2];
-    int    	    x;
-    int		    y;
-    Xv_Screen      screen;
-    GC             *gc_list;
-#ifdef OW_I18N
-#ifdef FULL_R5
-    XPoint		loc;
-    XRectangle	        x_rect;
-    XVaNestedList	va_nested_list;
-#endif /* FULL_R5 */
-#endif /* OW_I18N */		
-
-    if (xvq_find(ip))		/* motif-on-qt: Qt's caret */
-	return;
-    if ((on && (panel->caret_on || (dp->flags & TEXT_SELECTED))) ||
-	(!on && !panel->caret_on) ||
-	panel->caret == '\0')
-	return;
-    panel->caret_on = on;
-
-    /* paint the caret after the offset & above descender */
-#ifdef OW_I18N
-    painted_caret_offset = dp->mask_wc ? 0 : dp->caret_offset;
-#else
-    painted_caret_offset = dp->mask ? 0 : dp->caret_offset;
-#endif /* OW_I18N */
-    x = ip->value_rect.r_left + painted_caret_offset - panel->caret_width/2;
-    if (dp->first_char)
-	x += dp->scroll_btn_width;
-    y = ip->value_rect.r_top + dp->font_home;
-
-    PANEL_EACH_PAINT_WINDOW(panel, pw)
-	r = panel_viewable_rect(panel, pw);
-	max_x = r->r_left + r->r_width;
-	if (x <= max_x - panel->caret_width/2) {
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    screen = xv_screen(info);
-	    gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	    display = xv_display(info);
-	    pw_xid = xv_xid(info);
-	    if (panel->caret_on) {
-		/* Save pixels that will be overwritten by caret */
-		XSync(display, False);  /* insure last paint_caret operation
-					 * is painted on the screen */
-		XCopyArea(display, pw_xid, panel->caret_bg_pixmap,
-			  gc_list[SCREEN_SET_GC],
-			  x, y - panel->caret_ascent,
-			  panel->caret_width, panel->caret_height,
-			  0, 0);
-		/* Write caret in foreground color */
-		gc_values.foreground = xv_fg(info);
-		XChangeGC(display, gc_list[SCREEN_GLYPH_GC],
-			  GCForeground, &gc_values);
-		str[0] = panel->caret;
-		str[1] = '\0';
-		XDrawString(display, pw_xid, gc_list[SCREEN_GLYPH_GC],
-			    x, y, str, 1);
-#ifdef OW_I18N
-#ifdef FULL_R5
-    		if (panel->ic && (panel->xim_style &  XIMPreeditPosition )) {          		
-     		    loc.x = (short)x + (panel->caret_width/2);
-         	    loc.y = (short)y;
-        	    x_rect.x = ip->value_rect.r_left;
-                    x_rect.y = ip->value_rect.r_top;
-                    x_rect.width = ip->value_rect.r_width;
-                    x_rect.height = ip->value_rect.r_height;
-
-        	    va_nested_list = XVaCreateNestedList(NULL, 
-					     XNSpotLocation, &loc,
-					     XNArea, &x_rect,
-					     NULL);
-        	    XSetICValues(panel->ic, XNPreeditAttributes, va_nested_list,
-        	     		 NULL);
-        	    XFree(va_nested_list);
-    		}
-#endif /* FULL_R5 */	    		
-#endif /* OW_I18N */	
-			    
-	    } else {
-		/* Restore pixels that were overwritten by caret */
-		XCopyArea(display, panel->caret_bg_pixmap, pw_xid,
-			  gc_list[SCREEN_SET_GC],
-			  0, 0, panel->caret_width, panel->caret_height,
-			  x, y - panel->caret_ascent);
-	    }
-	}
-    PANEL_END_EACH_PAINT_WINDOW
 }
 
 
 static void
-paint_text(ip)
+paint_text(ip)		/* motif-on-qt: the item is a Qt line edit */
     Item_info      *ip;
 {
-    if (xvq_sync(ip))		/* motif-on-qt: Qt shows it */
-	return;
-    /* compute the caret position */
-    update_value_offset(ip, 0, 0, 1);
-    update_caret_offset(ip, 0, 0);
-
-    paint_value(ip, PV_HIGHLIGHT );
+    (void) xvq_sync(ip);
 }
 
 
-/*
- * paint_value clears the value rect for ip and paints the string value
- * clipped to the left of the rect.
- */
+/* motif-on-qt: the item is a Qt line edit, which shows the value */
 static void
 paint_value(ip, highlight)
     register Item_info *ip;
     int          highlight;
 {
-    register Text_info *dp;
-    register Panel_info *panel = ip->panel;
-    int             i, j, len;
-    Xv_Drawable_info *info;
-    Xv_Window       pw;
-    CHAR           *str;
-    int		    x;
-    int		    y;
-    int		    btnop;
-
-    if (xvq_sync(ip))		/* motif-on-qt: Qt shows it */
-	return;
-
-    if (!panel->status.painted)
-	return;
-    dp = TEXT_FROM_ITEM(ip);
-    x = ip->value_rect.r_left;
-    y = ip->value_rect.r_top;
-
-    /* Clear the caret and value rect.
-     * Set the colors for the Clear and Set GC's.
-     */
-    PANEL_EACH_PAINT_WINDOW(panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	screen_adjust_gc_color(pw, SCREEN_SET_GC);
-	panel_clear_pw_rect(pw, ip->value_rect);
-    PANEL_END_EACH_PAINT_WINDOW
-    if (panel->kbd_focus_item == ip)
-	/* Since part of the caret may lie outside the value rect,
-	 * we need to call paint_caret to make sure all of the
-	 * caret has been removed.
-	 */
-	paint_caret(ip, FALSE);
-
-    /* Get the actual characters which will be displayed */
-    len = dp->last_char - dp->first_char + 2;
-    if (len) {
-	str = (CHAR *) xv_malloc(len*sizeof(CHAR));
-	for (j = 0, i = dp->first_char; i <= dp->last_char; i++, j++)
-#ifdef OW_I18N
-	    str[j] = dp->value_wc[i];
-#else
-	    str[j] = dp->value[i];
-#endif /* OW_I18N */
-	str[len - 1] = '\0';
-
-	/* Draw the left scrolling button if needed */
-	if (dp->first_char)
-        {
-            btnop = OLGX_SCROLL_BACKWARD;
-            if (dp->flags & LEFT_SCROLL_BTN_SELECTED)
-                btnop |= OLGX_INVOKED ;
-            draw_scroll_btn(ip, btnop );
-        }
-
-	/* Draw the text */
-	if (dp->first_char)
-	    x += dp->scroll_btn_width;
-#ifdef OW_I18N
-	if (dp->mask_wc == (wchar_t)'\0') /* not masked */
-#else
-	if (dp->mask == '\0') /* not masked */
-#endif /* OW_I18N */
-	{
-	    PANEL_EACH_PAINT_WINDOW(panel, pw)
-#ifdef OW_I18N
-		panel_paint_text(pw, ip->value_fontset_id, 
-				ip->color_index,
-				x, y+dp->font_home, str);
-#else
-		panel_paint_text(pw, ip->value_font_xid, ip->color_index,
-				 x, y+dp->font_home, str);
-#endif /* OW_I18N */
-	    PANEL_END_EACH_PAINT_WINDOW
-	} else {		/* masked */
-	    CHAR           *buf;
-	    int             length, i;
-	    length = dp->last_char - dp->first_char + 2;
-	    buf = (CHAR *) xv_malloc(length*sizeof(CHAR));
-	    for (j = 0, i = dp->first_char; i <= dp->last_char; i++, j++)
-#ifdef OW_I18N
-		buf[j] = dp->mask_wc; buf[length - 1] = '\0';
-#else
-		buf[j] = dp->mask; buf[length - 1] = '\0';
-#endif /* OW_I18N */
-
-	    PANEL_EACH_PAINT_WINDOW(panel, pw)
-#ifdef OW_I18N
-		panel_paint_text(pw, ip->value_fontset_id, 
-				 ip->color_index,
-				 x, y+dp->font_home, buf);
-#else
-		panel_paint_text(pw, ip->value_font_xid, ip->color_index,
-				 x, y+dp->font_home, buf);
-#endif /* OW_I18N */
-	    PANEL_END_EACH_PAINT_WINDOW
-	    free(buf);
-	}
-
-	/* Draw the right scrolling button if needed */
-#ifdef OW_I18N
-	if (dp->last_char < ((int)wslen(dp->value_wc) - 1))
-#else
-	if (dp->last_char < ((int)strlen(dp->value) - 1))
-#endif /* OW_I18N */
-        {
-            btnop = OLGX_SCROLL_FORWARD;
-            if (dp->flags & RIGHT_SCROLL_BTN_SELECTED)
-                btnop |= OLGX_INVOKED ;
-            draw_scroll_btn(ip, btnop );
-        }
-
-	free((char *) str);
-
-    }
-    /* Underline the text (optional) */
-    if (dp->flags & UNDERLINED) {
-	y = rect_bottom(&ip->value_rect);
-	if (ip->panel->status.three_d) {
-	    /* 3D text ledge is 2 pixels high.  (2D is 1 pixel high.) */
-	    y--;
-	}
-	PANEL_EACH_PAINT_WINDOW(panel, pw)
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    olgx_draw_text_ledge(panel->ginfo, xv_xid(info),
-	        ip->value_rect.r_left, y,
-		ip->value_rect.r_width);
-	PANEL_END_EACH_PAINT_WINDOW
-    }
-    if (highlight) {
-	/* re-highlight if this is a selection item */
-	if (ip == panel->sel_holder[PANEL_SEL_PRIMARY])
-	    text_seln_highlight(panel, ip, PANEL_SEL_PRIMARY);
-	if (ip == panel->sel_holder[PANEL_SEL_SECONDARY])
-	    text_seln_highlight(panel, ip, PANEL_SEL_SECONDARY);
-    }
-
-#ifdef PAINT_BOX
-    paint_box(ip, pw);	/* ... used to debug painting problems */
-#endif	/* PAINT_BOX */
-
-    if (panel->kbd_focus_item == ip)
-	paint_caret(ip, TRUE);
-
-    if (inactive(ip)) {
-	Xv_Screen      screen;
-	GC             *gc_list;
-	DRAWABLE_INFO_MACRO(pw, info);
-	screen = xv_screen(info);
-	gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	screen_adjust_gc_color(pw, SCREEN_INACTIVE_GC);
-	XFillRectangle(xv_display(info), xv_xid(info),
-		       gc_list[SCREEN_INACTIVE_GC],
-		       ip->value_rect.r_left, ip->value_rect.r_top,
-		       ip->value_rect.r_width, ip->value_rect.r_height);
-    }
+    (void) xvq_sync(ip);
 }
 
 
