@@ -75,6 +75,14 @@ char *mq_line_edit_text (MqLineEdit *e);   /* free() it */
 void mq_line_edit_set_selection (MqLineEdit *e, int cursor, int anchor);
 void mq_line_edit_selection (MqLineEdit *e, int *cursor, int *anchor);
 
+/* Instead of ClientMessages: notify (e, what, data) is called with what
+ * would be data.l[1], for toolkits whose loop drops ClientMessages it does
+ * not know (FOX). It runs inside the Xlib call that let Qt run (XPending,
+ * XNextEvent ...): note what happened and act on it from the toolkit's
+ * own loop (an idle task), not there. */
+typedef void (*MqWidgetNotify) (MqLineEdit *e, int what, void *data);
+void mq_line_edit_set_notify (MqLineEdit *e, MqWidgetNotify notify, void *data);
+
 /* keyboard focus to the field, or back to its X window */
 void mq_line_edit_focus (MqLineEdit *e);
 void mq_line_edit_unfocus (MqLineEdit *e);

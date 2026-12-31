@@ -34,12 +34,15 @@ struct MqLineEdit {
   int flags = 0;
   bool quiet = false;   /* a change or focus move the toolkit asked for */
   QRect geometry, clip;
+  MqWidgetNotify notify = nullptr;
+  void *notify_data = nullptr;
 };
 
 namespace {
 
 void notify (MqLineEdit *e, long what)
 {
+  if (e->notify) { e->notify (e, (int) what, e->notify_data); return; }
   XEvent xe;
   memset (&xe, 0, sizeof xe);
   xe.type = ClientMessage;
@@ -133,6 +136,13 @@ void mq_line_edit_destroy (MqLineEdit *e)
     delete e->w.data ();
   }
   delete e;
+}
+
+void mq_line_edit_set_notify (MqLineEdit *e, MqWidgetNotify notify, void *data)
+{
+  if (!e) return;
+  e->notify = notify;
+  e->notify_data = data;
 }
 
 long mq_line_edit_id (MqLineEdit *e) { return e ? e->id : 0; }

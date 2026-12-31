@@ -8,6 +8,13 @@
 
 #define CHECK(e) do { if (!(e)) { fprintf (stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #e); exit (1); } } while (0)
 
+static int notified;
+static void notify_cb (MqLineEdit *e, int what, void *data)
+{
+  (void) e;
+  if (what == MQ_EDIT_CHANGED) (*(int *) data)++;
+}
+
 static int changed, focus_in, focus_out, x_focus_out, tab_keys, return_keys;
 
 static void pump (Display *dpy, int ms, MqLineEdit *ed)
@@ -37,7 +44,7 @@ static void pump (Display *dpy, int ms, MqLineEdit *ed)
 int main (void)
 {
   /* the script types into whatever has the focus: the field, once focused */
-  setenv ("MOTIFQT_SCRIPT", "wait 600; key a; key b; key Tab; key Return; wait 100", 1);
+  setenv ("MOTIFQT_SCRIPT", "wait 600; key a; key b; key Tab; key Return; wait 1200; key c", 1);
   Display *dpy = XOpenDisplay (NULL);
   CHECK (dpy);
   Window w = XCreateSimpleWindow (dpy, DefaultRootWindow (dpy), 0, 0, 300, 200, 0, 0, 0xffffff);
@@ -83,6 +90,21 @@ int main (void)
   CHECK (changed == 2);
   CHECK (tab_keys >= 1 && return_keys >= 1);
   CHECK (x_focus_out == before);
+
+  /* a callback instead of ClientMessages: the next key goes to a second
+   * field that notifies that way */
+  MqLineEdit *ed2 = mq_line_edit_new (dpy, w);
+  mq_line_edit_set_geometry (ed2, 10, 50, 200, 30);
+  mq_line_edit_set_visible (ed2, 1);
+  mq_line_edit_set_notify (ed2, notify_cb, &notified);
+  mq_line_edit_focus (ed2);
+  int changed_before = changed;
+  pump (dpy, 900, ed);
+  t = mq_line_edit_text (ed2);
+  printf ("second field \"%s\" notified %d\n", t, notified);
+  CHECK (!strcmp (t, "c") && notified == 1 && changed == changed_before);
+  free (t);
+  mq_line_edit_destroy (ed2);
 
   /* validators */
   mq_line_edit_set_flags (ed, MQ_EDIT_INTEGER);
