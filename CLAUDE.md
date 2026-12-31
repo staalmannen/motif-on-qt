@@ -49,7 +49,9 @@ quit"` (see docs/testing.md).
   bitmap fonts for the OPEN LOOK glyph font; `src/xview_qt/` whole-file
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
-  `libxview/panel/p_txt.c` text items as Qt line edits
+  `libxview/panel/p_txt.c` text items as Qt line edits;
+  `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
+  message boxes (mq_dialogs.h)
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
   FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit or

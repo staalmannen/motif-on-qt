@@ -174,6 +174,11 @@ whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
 XView keeps the value, keyboard focus and notify procs (Return and Tab
 still go to it), and a `PANEL_ALL` notify proc can still refuse a character.
+Notices that wait for an answer (`notice_prompt`, screen-locking and
+`NOTICE_BLOCK_THREAD` notices) are Qt message boxes: the notice's lines
+and buttons, the default button on Return, the button's value returned,
+`NOTICE_STATUS` set and the event proc called as XView does. Notices that
+do not block stay XView's own windows (the program may take them down).
 XView's `pin_menu` example's menu, with its pushpin:
 ![](docs/screenshots/xview-menu-qt.png)
 Here are XView's own `choices` example and its `textedit` client: real
