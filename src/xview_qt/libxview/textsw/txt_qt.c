@@ -346,7 +346,7 @@ xvq_textsw_sync(view)
     view->scrollbar = XV_NULL;
     if (xv_get(public, OPENWIN_VERTICAL_SCROLLBAR, vw))
 	xv_set(public, WIN_VERTICAL_SCROLLBAR, NULL, NULL);
-    flags = MQ_EDIT_REPORT_CURSOR | MQ_EDIT_TABS | MQ_EDIT_MONOSPACE;
+    flags = MQ_EDIT_REPORT_CURSOR | MQ_EDIT_TABS | MQ_EDIT_MONOSPACE | MQ_EDIT_TOOLKIT_MENU;
     if (TXTSW_IS_READ_ONLY(folio))
 	flags |= MQ_EDIT_READONLY;
     if ((int) xv_get(public, TEXTSW_LINE_BREAK_ACTION) != TEXTSW_CLIP)

@@ -50,7 +50,9 @@ enum {
   MQ_EDIT_TABS = 1 << 10,      /* multi-line: Tab types a tab (Shift/Ctrl+Tab go on) */
   MQ_EDIT_REPORT_CURSOR = 1 << 11, /* send MQ_EDIT_CURSOR too */
   MQ_EDIT_NO_VSCROLL = 1 << 12,    /* multi-line: no vertical scroll bar */
-  MQ_EDIT_NO_HSCROLL = 1 << 13     /* multi-line: no horizontal scroll bar */
+  MQ_EDIT_NO_HSCROLL = 1 << 13,    /* multi-line: no horizontal scroll bar */
+  MQ_EDIT_TOOLKIT_MENU = 1 << 14   /* no Qt context menu: the right button
+                                    * goes to the X window (the toolkit's menu) */
 };
 
 typedef struct MqLineEdit MqLineEdit;

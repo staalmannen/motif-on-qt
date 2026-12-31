@@ -53,7 +53,8 @@ quit"` (see docs/testing.md).
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
   `libxview/panel/p_txt.c` text items as Qt line edits, `p_list.c`
-  scrolling lists as Qt list views;
+  scrolling lists as Qt list views; `libxview/menu/om_public.c` menus
+  (menu_show) as Qt menus, the choice put back through menu_done;
   `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
   txt_once.c) text subwindows as Qt plain text edits;
   `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt

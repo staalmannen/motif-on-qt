@@ -9,6 +9,7 @@
 #include <QIcon>
 #include <QPixmap>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -125,6 +126,24 @@ public:
     auto moved = [this] { if (!rec->quiet && (rec->flags & MQ_EDIT_REPORT_CURSOR)) notify (rec, MQ_EDIT_CURSOR); };
     connect (this, &QPlainTextEdit::cursorPositionChanged, this, moved);
     connect (this, &QPlainTextEdit::selectionChanged, this, moved);
+  }
+protected:
+  /* MQ_EDIT_TOOLKIT_MENU: the right button is the toolkit's (ignored, it
+   * reaches the parent X window) */
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    if (e->button () == Qt::RightButton && (rec->flags & MQ_EDIT_TOOLKIT_MENU)) { e->ignore (); return; }
+    Field<QPlainTextEdit>::mousePressEvent (e);
+  }
+  void mouseReleaseEvent (QMouseEvent *e) override
+  {
+    if (e->button () == Qt::RightButton && (rec->flags & MQ_EDIT_TOOLKIT_MENU)) { e->ignore (); return; }
+    Field<QPlainTextEdit>::mouseReleaseEvent (e);
+  }
+  void contextMenuEvent (QContextMenuEvent *e) override
+  {
+    if (rec->flags & MQ_EDIT_TOOLKIT_MENU) { e->ignore (); return; }
+    Field<QPlainTextEdit>::contextMenuEvent (e);
   }
 };
 

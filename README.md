@@ -190,8 +190,7 @@ rather than text, are read from XView's BDF files and drawn as the X server
 drew them. Its controls are drawn with Qt's style: buttons, menu
 buttons, choices, check boxes, numeric fields' arrows, sliders, gauges and
 scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
-before), in Qt's window colour; its menus as Qt's menus (frame, items, highlight,
-sub-menu arrows, pushpins as tool buttons), and text field scroll buttons,
+before), in Qt's window colour, and text field scroll buttons,
 drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
 whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
@@ -203,6 +202,15 @@ rows and the selection, and a click is replayed to the list at that row,
 so exclusive and non-exclusive lists, double-clicks, the notify proc and
 the list's menu are XView's own. While a row is edited in place, XView
 draws the list.
+Menus (`menu_show`: menu buttons, the window and text pane menus,
+pullrights) are real Qt menus: titles, items with their images, greyed
+inactive items, the default item in bold (and under the pointer for a
+pop-up menu), choice and toggle menus as radio and check items, blank
+items as separators, pullrights as submenus; generate procedures are
+called as XView calls them. The chosen item goes back through XView's own
+`menu_done`, so notify procs, pullright results, choice and toggle
+settings and the done proc work as before. Pushpins (pinned menus) are
+left out.
 Text subwindows (`TEXTSW`, `textedit`'s main window, with one view) are
 Qt plain text edits with Qt's scroll bar: the textsw keeps the text, so
 typing goes in through `textsw_replace` (its undo, edit count and
