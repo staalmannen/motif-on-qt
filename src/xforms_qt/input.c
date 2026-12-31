@@ -157,7 +157,9 @@ static int
 xfq_qt_input( FL_OBJECT * obj )
 {
     return    (    obj->type == FL_NORMAL_INPUT || obj->type == FL_FLOAT_INPUT
-                || obj->type == FL_INT_INPUT || obj->type == FL_SECRET_INPUT )
+                || obj->type == FL_INT_INPUT || obj->type == FL_SECRET_INPUT
+                || (    obj->type == FL_MULTILINE_INPUT
+                     && ( ( FLI_INPUT_SPEC * ) obj->spec )->dummy != obj ) )
            && obj->boxtype == FL_DOWN_BOX
            && obj->form && obj->form->window && ! FL_IS_CANVAS( obj );
 }
@@ -209,11 +211,13 @@ static void
 xfq_place( XfqEdit * d )
 {
     FL_OBJECT *obj = d->obj;
-    int show =    obj->visible && obj->form && obj->form->visible == FL_VISIBLE
+    FL_OBJECT *box = ( ( FLI_INPUT_SPEC * ) obj->spec )->dummy;  /* a multi-line input's whole area */
+    int show =    obj->visible && box->visible && obj->form
+               && obj->form->visible == FL_VISIBLE
                && mq_line_edit_parent( d->e ) == xfq_window( obj );
 
     if ( show )
-        mq_line_edit_set_geometry( d->e, obj->x, obj->y, obj->w, obj->h );
+        mq_line_edit_set_geometry( d->e, box->x, box->y, box->w, box->h );
     mq_line_edit_set_visible( d->e, show );
 }
 
@@ -260,7 +264,20 @@ xfq_edit_draw( FL_OBJECT * obj )
     }
     if ( ! d )
     {
-        MqLineEdit *e = mq_line_edit_new( fl_get_display( ), xfq_window( obj ) );
+        int multi = obj->type == FL_MULTILINE_INPUT;
+        MqLineEdit *e = multi ? mq_text_edit_new( fl_get_display( ), xfq_window( obj ) )
+                              : mq_line_edit_new( fl_get_display( ), xfq_window( obj ) );
+
+        if ( e && multi )         /* Qt's scroll bars, not XForms' */
+        {
+            sp->h_pref = sp->v_pref = FL_OFF;
+            sp->h_on = sp->v_on = 0;
+            sp->vw = sp->hh = 0;
+            if ( sp->vscroll )
+                fl_hide_object( sp->vscroll );
+            if ( sp->hscroll )
+                fl_hide_object( sp->hscroll );
+        }
 
             if ( ! e )
             return 0;
@@ -290,6 +307,7 @@ xfq_edit_draw( FL_OBJECT * obj )
     if ( ( obj->lstyle & 0xff ) == FL_FIXED_STYLE )
         flags |= MQ_EDIT_MONOSPACE;
     mq_line_edit_set_flags( d->e, flags );
+    xfq_place( d );         /* its size first: Qt scrolls to the cursor */
     mq_line_edit_set_max_length( d->e, sp->maxchars > 0 ? sp->maxchars : 0 );
 
     if ( strcmp( str, d->text ) )
@@ -309,7 +327,6 @@ xfq_edit_draw( FL_OBJECT * obj )
         d->anchor = anchor;
         mq_line_edit_set_selection( d->e, pos, anchor );
     }
-    xfq_place( d );
     if ( obj->focus && ! mq_line_edit_has_focus( d->e ) )
         mq_line_edit_focus( d->e );
     if ( sp->drawtype == COMPLETE )
