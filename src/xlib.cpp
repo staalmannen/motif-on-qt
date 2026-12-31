@@ -307,6 +307,7 @@ static QWidget *window_widget (Window win)
 }
 
 QWidget *mq_window_qwidget (Window win) { return window_widget (win); }
+extern "C" void mq_window_child_focus (QWidget *top, bool in);
 
 /* the windows programs created, shown ones only (for the test script's
  * look-ups in XView's panels) */
@@ -996,7 +997,7 @@ static Atom s_wm_protocols, s_wm_delete_window;
 /* Passive grabs (XGrabKey, XGrabButton): a key or button pressed in a
  * window or its subwindows goes to the outermost window that grabbed it,
  * which then keeps the pointer until the buttons are released. Keycodes
- * are XKeysymToKeycode's, events carry keysyms as keycodes. */
+ * are XKeysymToKeycode's, as are events' (mq_keysym_keycode). */
 struct MqPassiveGrab { Window w; unsigned code; unsigned mods; long mask; bool owner; };
 static QList<MqPassiveGrab> &key_grabs () { static QList<MqPassiveGrab> g; return g; }
 static QList<MqPassiveGrab> &button_grabs () { static QList<MqPassiveGrab> g; return g; }
@@ -1262,12 +1263,40 @@ protected:
     XEvent xe;
     if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
   }
-  void focusInEvent (QFocusEvent *e) override { XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false); }
-  void focusOutEvent (QFocusEvent *e) override { XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false); }
+  /* a Qt widget inside (mq_widgets.h) taking the focus or giving it back
+   * is no focus change for the X window */
+  bool child_focus_ = false;
+  void focusInEvent (QFocusEvent *e) override
+  {
+    if (child_focus_) { child_focus_ = false; return; }
+    XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
+  }
+  void focusOutEvent (QFocusEvent *e) override
+  {
+    QWidget *f = QApplication::focusWidget ();
+    if (f && f != this && isAncestorOf (f) && !of (f)) { child_focus_ = true; return; }
+    XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
+  }
+public:
+  /* the window was deactivated or activated while the Qt widget inside
+   * had the focus: the X window loses or gets it */
+  void child_focus (bool in)
+  {
+    if (child_focus_ == in) return;
+    child_focus_ = in;
+    QFocusEvent fe (in ? MQ_QFocusIn : MQ_QFocusOut, Qt::ActiveWindowFocusReason);
+    XEvent xe; if (mq_qt_to_xevent_win (id, this, &fe, &xe)) deliver (xe, false);
+  }
+protected:
   bool focusNextPrevChild (bool) override { return false; }   /* Tab is a key like any other */
   /* input methods: committed text arrives as key presses (xim.cpp) */
   void inputMethodEvent (QInputMethodEvent *e) override { mq_im_event (this, e); }
 };
+
+void mq_window_child_focus (QWidget *top, bool in)
+{
+  if (MqXWindow *x = MqXWindow::of (top)) x->child_focus (in);
+}
 
 /* ---------- windows ---------- */
 static Window create_window (Window parent, int x, int y, unsigned int w, unsigned int h, unsigned long background,
@@ -3177,6 +3206,79 @@ uint mq_keysym_text (KeySym k, unsigned state)
   return c;
 }
 
+/* Keycodes. X's are 8 bits (KeyCode), and programs keep them in tables
+ * that size (FLTK's key vector), so this "server" gives each keysym a code
+ * of its own: Latin-1 characters their own value, BackSpace ... Escape
+ * their low byte (8 ... 0x1b), the other keys programs know by name codes
+ * from what Latin-1 leaves free (0x0c ... 0x1f, 0x7f ... 0x9f), and any
+ * other keysym (non-Latin text, keypad, F13 ...) one of the last free
+ * codes, reused round-robin. An event's exact keysym is also kept by its
+ * time and code (mq_event_keysym): text lookups never depend on a code
+ * that was reused since. */
+namespace {
+struct Keycodes {
+  KeySym sym[256] = {};
+  QHash<KeySym, unsigned> code;
+  QVector<unsigned> pool;   /* the round-robin codes */
+  int next = 0;
+  void set (unsigned c, KeySym k) { sym[c] = k; code.insert (k, c); }
+  Keycodes ()
+  {
+    for (unsigned c = 0x20; c < 0x7f; c++) set (c, c);
+    for (unsigned c = 0xa0; c < 0x100; c++) set (c, c);
+    for (KeySym k : { XK_BackSpace, XK_Tab, XK_Linefeed, XK_Clear, XK_Return, XK_Pause, XK_Scroll_Lock, XK_Sys_Req, XK_Escape })
+      set (k & 0xff, k);
+    QVector<unsigned> free;
+    for (unsigned c = 8; c < 0x20; c++) if (!sym[c]) free.append (c);
+    for (unsigned c = 0x7f; c < 0xa0; c++) free.append (c);
+    static const KeySym named[] = {
+      XK_Home, XK_Left, XK_Up, XK_Right, XK_Down, XK_Prior, XK_Next, XK_End, XK_Begin, XK_Insert, XK_Delete,
+      XK_Menu, XK_Print, XK_Help, XK_Num_Lock, XK_Caps_Lock, XK_Shift_L, XK_Shift_R, XK_Control_L, XK_Control_R,
+      XK_Alt_L, XK_Alt_R, XK_Meta_L, XK_Meta_R, XK_Super_L, XK_Super_R, XK_ISO_Left_Tab, XK_KP_Enter,
+      XK_F1, XK_F2, XK_F3, XK_F4, XK_F5, XK_F6, XK_F7, XK_F8, XK_F9, XK_F10, XK_F11, XK_F12 };
+    int i = 0;
+    for (KeySym k : named) set (free[i++], k);
+    pool = free.mid (i);
+  }
+  unsigned of (KeySym k)
+  {
+    if (k == NoSymbol) return 0;
+    auto it = code.constFind (k);
+    if (it != code.constEnd ()) return it.value ();
+    unsigned c = pool[next];
+    next = (next + 1) % pool.size ();
+    code.remove (sym[c]);
+    set (c, k);
+    return c;
+  }
+};
+Keycodes &keycodes () { static Keycodes &k = *new Keycodes; return k; }
+/* recent key events' keysyms */
+struct RecentKey { Time time; unsigned code; KeySym sym; };
+RecentKey s_recent[64];
+int s_recent_next = 0;
+}
+
+unsigned mq_keysym_keycode (KeySym k) { return keycodes ().of (k); }
+KeySym mq_keycode_keysym (unsigned code) { return code < 256 ? keycodes ().sym[code] : (KeySym) code; }
+
+unsigned mq_key_event_code (KeySym k, Time time)
+{
+  unsigned c = mq_keysym_keycode (k);
+  s_recent[s_recent_next] = { time, c, k };
+  s_recent_next = (s_recent_next + 1) % 64;
+  return c;
+}
+
+KeySym mq_event_keysym (const XKeyEvent *e)
+{
+  for (int i = 1; i <= 64; i++) {
+    const RecentKey &r = s_recent[(s_recent_next - i + 64) % 64];
+    if (r.code == e->keycode && r.time == e->time && r.sym) return r.sym;
+  }
+  return mq_keycode_keysym (e->keycode);
+}
+
 extern "C" {
 KeySym XStringToKeysym (_Xconst char *s)
 {
@@ -3204,19 +3306,19 @@ char *XKeysymToString (KeySym k)
 
 KeySym XLookupKeysym (XKeyEvent *e, int index)
 {
-  KeySym k = e->keycode;
+  KeySym k = mq_event_keysym (e);
   if (index == 0 && k < 0x100) return tolower ((int) k);
   return k;
 }
 
 KeySym XKeycodeToKeysym (Display * a0_, KeyCode kc, int index)
 { MQ_FWD (XKeycodeToKeysym, a0_, a0_, kc, index);
-  KeySym k = kc;
+  KeySym k = mq_keycode_keysym (kc);
   if (index == 0 && k < 0x100) return tolower ((int) k);
   return k;
 }
 
-KeyCode XKeysymToKeycode (Display * a0_, KeySym k) { MQ_FWD (XKeysymToKeycode, a0_, a0_, k); return (KeyCode) (k & 0xff); }
+KeyCode XKeysymToKeycode (Display * a0_, KeySym k) { MQ_FWD (XKeysymToKeycode, a0_, a0_, k); return (KeyCode) mq_keysym_keycode (k); }
 
 /* ---- the bit of XKB programs use ---------------------------------------
  * Detectable auto-repeat: a held key sends presses only, no release
@@ -3262,7 +3364,7 @@ KeySym XkbKeycodeToKeysym (Display *dpy, KeyCode kc, int group, int level)
 
 int XLookupString (XKeyEvent *e, char *buf, int n, KeySym *keysym, XComposeStatus *)
 {
-  KeySym k = e->keycode;
+  KeySym k = mq_event_keysym (e);
   if (keysym) *keysym = k;
   uint c = mq_keysym_text (k, e->state);
   if (!c || n < 1) return 0;
@@ -3912,7 +4014,7 @@ void XwcFreeStringList (wchar_t **list)
  * is too small gets nothing and XBufferOverflow with the size needed */
 static int lookup_bytes (XKeyEvent *e, const QByteArray &bytes, char *buf, int n, KeySym *keysym, Status *status)
 {
-  KeySym k = e->keycode;
+  KeySym k = mq_event_keysym (e);
   if (keysym) *keysym = k;
   if (bytes.size () > n) {
     if (status) *status = XBufferOverflow;
@@ -3925,7 +4027,7 @@ static int lookup_bytes (XKeyEvent *e, const QByteArray &bytes, char *buf, int n
 
 static QString key_text (XKeyEvent *e)
 {
-  char32_t c = mq_keysym_text (e->keycode, e->state);
+  char32_t c = mq_keysym_text (mq_event_keysym (e), e->state);
   return c ? QString::fromUcs4 (&c, 1) : QString ();
 }
 
@@ -3934,7 +4036,7 @@ int Xutf8LookupString (XIC, XKeyPressedEvent *e, char *buf, int n, KeySym *keysy
 int XwcLookupString (XIC, XKeyPressedEvent *e, wchar_t *buf, int n, KeySym *keysym, Status *status)
 {
   std::wstring w = key_text (e).toStdWString ();
-  KeySym k = e->keycode;
+  KeySym k = mq_event_keysym (e);
   if (keysym) *keysym = k;
   if ((int) w.size () > n) {
     if (status) *status = XBufferOverflow;

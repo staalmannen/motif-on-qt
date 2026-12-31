@@ -397,3 +397,19 @@ Things that cost time once; check here before debugging something similar.
   draws Qt's menu frame. Qt's separator is too faint for a text field's
   underline (`olgx_draw_text_ledge`): that one is a line in Qt's dark
   colour.
+
+## Keycodes and Qt widgets for other toolkits
+
+- X's KeyCode is 8 bits, and toolkits keep tables that size (FLTK's
+  256-bit key vector, indexed by the event's keycode). Events once carried
+  whole keysyms as keycodes: FLTK wrote far outside its vector, and read
+  Tab back from XKeycodeToKeysym ((KeyCode) 0xff09) as a tab character
+  (arrow keys as letters). Keycodes are now 8 bits from a table
+  (mq_keysym_keycode); rare keysyms share a few round-robin codes, so the
+  lookups (XLookupString ...) take an event's exact keysym from a short
+  list kept by time and code (mq_event_keysym).
+- A Qt widget inside a toolkit's X window (mq_widgets.h) takes Qt's focus
+  from the top-level window: that must not reach the toolkit as a
+  FocusOut, nor the focus coming back as a FocusIn (MqXWindow's
+  child_focus_). Keys it ignores (Tab, Return, Escape) go on to the X
+  window as key presses through Qt's normal propagation.

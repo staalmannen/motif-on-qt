@@ -190,6 +190,20 @@ int main (void)
   CHECK (XkbKeycodeToKeysym (dpy, XKeysymToKeycode (dpy, XK_a), 0, 0) == XK_a);
   XkbSetDetectableAutoRepeat (dpy, False, NULL);
 
+  /* keycodes are 8 bits, and every key's comes back as its keysym (FLTK
+   * keeps a 256-bit key vector, and reads XKeycodeToKeysym (keycode, 0)) */
+  {
+    KeySym keys[] = { XK_Tab, XK_Return, XK_Escape, XK_BackSpace, XK_Left, XK_Up, XK_Delete, XK_F1, XK_Shift_L,
+                      XK_KP_1, XK_F20, 0x010003b1 /* alpha */, XK_q, XK_udiaeresis };
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+      KeyCode kc = XKeysymToKeycode (dpy, keys[i]);
+      CHECK (kc >= 8);
+      CHECK (XKeycodeToKeysym (dpy, kc, 0) == keys[i]);
+    }
+    CHECK (XKeysymToKeycode (dpy, XK_Left) != XKeysymToKeycode (dpy, XK_Q));
+    CHECK (XKeysymToKeycode (dpy, XK_Tab) == 9);
+  }
+
   printf ("xlib: ok\n");
   return 0;
 }

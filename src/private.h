@@ -347,6 +347,11 @@ QByteArray mq_default_font_name ();
  * event applied (Control) (xlib.cpp) */
 uint mq_keysym_ucs (KeySym k);
 uint mq_keysym_text (KeySym k, unsigned state);
+/* 8-bit keycodes for keysyms (xlib.cpp); an event's exact keysym */
+unsigned mq_keysym_keycode (KeySym k);
+KeySym mq_keycode_keysym (unsigned code);
+unsigned mq_key_event_code (KeySym k, Time time);
+KeySym mq_event_keysym (const XKeyEvent *e);
 /* input methods for program widgets (xim.cpp) */
 class QInputMethodEvent;
 bool mq_im_query (QWidget *qw, Qt::InputMethodQuery q, QVariant *out);

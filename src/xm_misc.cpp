@@ -42,7 +42,7 @@ void mq_builtin_action (Widget w, const QByteArray &name, XEvent *xe, String *pa
     QString s;
     if (name == "insert-string") for (Cardinal i = 0; i < *n; i++) s += mq_mb_decode (params[i]);
     else if (xe && (xe->type == KeyPress)) {
-      char32_t c = mq_keysym_text (xe->xkey.keycode, xe->xkey.state);
+      char32_t c = mq_keysym_text (mq_event_keysym (&xe->xkey), xe->xkey.state);
       if (c >= 0x20 && c != 0x7f) s = QString::fromUcs4 (&c, 1);
     }
     if (!s.isEmpty ()) {
