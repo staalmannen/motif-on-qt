@@ -46,7 +46,12 @@ enum {
   MQ_STYLE_DOCK_TITLE,     /* a dock window's title bar, no text */
   MQ_STYLE_MDI_MINIMIZE,   /* a maximized sub-window's buttons, as in a menu bar */
   MQ_STYLE_MDI_RESTORE,
-  MQ_STYLE_MDI_CLOSE
+  MQ_STYLE_MDI_CLOSE,
+  MQ_STYLE_MENU,           /* a popup menu's background and frame */
+  MQ_STYLE_MENU_ITEM,      /* a menu item's background, no text (MQ_STYLE_ON: highlighted) */
+  MQ_STYLE_SIZE_GRIP_TOP_LEFT,    /* resize corners at the other corners */
+  MQ_STYLE_SIZE_GRIP_TOP_RIGHT,
+  MQ_STYLE_SIZE_GRIP_BOTTOM_LEFT
 };
 
 /* Parts of a sub-window's title bar for mq_style_draw_title_bar */

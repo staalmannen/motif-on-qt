@@ -157,8 +157,12 @@ rather than text, are read from XView's BDF files and drawn as the X server
 drew them. Its controls are drawn with Qt's style: buttons, menu
 buttons, choices, check boxes, numeric fields' arrows, sliders, gauges and
 scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
-before), in Qt's window colour. These replacements of `libolgx` drawing functions are
-whole-file copies in `src/xview_qt/`; XView's menus keep their own look.
+before), in Qt's window colour; its menus as Qt's menus (frame, items, highlight,
+sub-menu arrows, pushpins as tool buttons), and text field scroll buttons,
+drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
+whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
+XView's `pin_menu` example's menu, with its pushpin:
+![](docs/screenshots/xview-menu-qt.png)
 Here are XView's own `choices` example and its `textedit` client: real
 XView on X11, and the same sources on Qt.
 

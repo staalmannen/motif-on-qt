@@ -390,3 +390,10 @@ Things that cost time once; check here before debugging something similar.
   scroll bar keeps OPEN LOOK's moving elevator (line back, drag, line
   forward), drawn as a short Qt scroll bar, so its clicks still mean what
   XView's code expects.
+- XView's menus draw their own windows with libolgx too: items come with
+  `OLGX_MENU_ITEM` (also the buttons of a pinned menu's window), and the
+  menu's frame is an `olgx_draw_box` round the whole override-redirect
+  window, which is how the replacement tells it from other boxes and
+  draws Qt's menu frame. Qt's separator is too faint for a text field's
+  underline (`olgx_draw_text_ledge`): that one is a line in Qt's dark
+  colour.
