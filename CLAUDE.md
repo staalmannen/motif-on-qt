@@ -61,7 +61,7 @@ quit"` (see docs/testing.md).
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
   FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
-  plain text edit or list view inside an X window, reporting back as
+  plain text edit, list or tree view inside an X window, reporting back as
   ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 

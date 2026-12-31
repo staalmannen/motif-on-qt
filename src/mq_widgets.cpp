@@ -654,3 +654,272 @@ int mq_list_top (MqList *l)
 }  // extern "C"
 
 QWidget *mq_list_qwidget (MqList *l) { return l ? l->w.data () : nullptr; }
+
+/* ---- MqTree: a Qt tree view showing a toolkit's tree ---- */
+
+#include <QTreeWidget>
+#include <QHeaderView>
+
+struct MqTree {
+  QPointer<QTreeWidget> w;
+  Window parent = None;
+  QRect geometry;
+  bool quiet = false;
+  MqTreeNotify notify = nullptr;
+  void *data = nullptr;
+  QVector<QTreeWidgetItem *> rows;
+  QVector<QByteArray> texts;
+  QVector<int> depths, flags;
+  QVector<const unsigned int *> icons;
+};
+
+namespace {
+
+void tree_notify (MqTree *t, int what, int row)
+{
+  if (t->notify && !t->quiet) t->notify (t, what, row, t->data);
+}
+
+int tree_row (QTreeWidgetItem *it)
+{
+  return it ? it->data (0, Qt::UserRole).toInt () : -1;
+}
+
+class Tree : public QTreeWidget {
+public:
+  MqTree *rec;
+  bool held = false;
+  int last = -1;
+  Tree (MqTree *r, QWidget *parent) : QTreeWidget (parent), rec (r)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setHeaderHidden (true);
+    setColumnCount (1);
+    setSelectionMode (QAbstractItemView::MultiSelection);
+    setExpandsOnDoubleClick (false);
+    setVerticalScrollMode (QAbstractItemView::ScrollPerItem);
+    header ()->setStretchLastSection (true);
+    connect (verticalScrollBar (), &QScrollBar::valueChanged, this,
+             [this] { if (!held) tree_notify (rec, MQ_LIST_SCROLLED, mq_tree_top (rec)); });
+    connect (this, &QTreeWidget::itemExpanded, this, [this] (QTreeWidgetItem *it) { tree_notify (rec, MQ_TREE_OPENED, tree_row (it)); });
+    connect (this, &QTreeWidget::itemCollapsed, this, [this] (QTreeWidgetItem *it) { tree_notify (rec, MQ_TREE_CLOSED, tree_row (it)); });
+  }
+  int row_at (const QPoint &p)
+  {
+    return tree_row (itemAt (QPoint (qBound (0, p.x (), viewport ()->width () - 1), p.y ())));
+  }
+  /* the open / close arrow, left of the item's own rect */
+  QTreeWidgetItem *arrow_at (const QPoint &p)
+  {
+    QTreeWidgetItem *it = itemAt (p);
+    if (!it || p.x () >= visualItemRect (it).left ()) return nullptr;
+    if (p.x () < visualItemRect (it).left () - indentation ()) return nullptr;
+    return it->childIndicatorPolicy () == QTreeWidgetItem::ShowIndicator || it->childCount () ? it : nullptr;
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    if (e->button () != Qt::LeftButton) { e->ignore (); return; }
+    if (QTreeWidgetItem *it = arrow_at (e->position ().toPoint ())) {
+      it->setExpanded (!it->isExpanded ());   /* reported; the toolkit decides */
+      return;
+    }
+    held = true;
+    last = row_at (e->position ().toPoint ());
+    tree_notify (rec, MQ_LIST_PRESSED | list_mods (e), last);
+  }
+  void mouseMoveEvent (QMouseEvent *e) override
+  {
+    if (!held) return;
+    QPoint p = e->position ().toPoint ();
+    int r = row_at (QPoint (p.x (), qBound (0, p.y (), viewport ()->height () - 1)));
+    if (r != last && r >= 0) { last = r; tree_notify (rec, MQ_LIST_DRAGGED, r); }
+  }
+  void mouseReleaseEvent (QMouseEvent *e) override
+  {
+    if (e->button () != Qt::LeftButton || !held) return;
+    held = false;
+    tree_notify (rec, MQ_LIST_RELEASED, last);
+    tree_notify (rec, MQ_LIST_SCROLLED, mq_tree_top (rec));
+  }
+  void mouseDoubleClickEvent (QMouseEvent *e) override
+  {
+    if (e->button () != Qt::LeftButton) return;
+    if (arrow_at (e->position ().toPoint ())) { mousePressEvent (e); return; }
+    held = true;
+    last = row_at (e->position ().toPoint ());
+    tree_notify (rec, MQ_LIST_PRESSED | list_mods (e), last);
+    if (last >= 0) tree_notify (rec, MQ_LIST_ACTIVATED, last);
+  }
+};
+
+void tree_apply (QTreeWidgetItem *it, const QFont &base, int flags)
+{
+  QFont f = base;
+  f.setBold (flags & MQ_ITEM_BOLD);
+  f.setItalic (flags & MQ_ITEM_ITALIC);
+  it->setFont (0, f);
+  Qt::ItemFlags f2 = Qt::ItemIsSelectable;
+  if (!(flags & MQ_ITEM_DISABLED)) f2 |= Qt::ItemIsEnabled;
+  it->setFlags (f2);
+  it->setChildIndicatorPolicy (flags & MQ_TREE_CHILDREN ? QTreeWidgetItem::ShowIndicator
+                                                        : QTreeWidgetItem::DontShowIndicatorWhenChildless);
+  it->setSelected (flags & MQ_ITEM_SELECTED);
+}
+
+}  // namespace
+
+extern "C" {
+
+MqTree *mq_tree_new (Display *, Window parent)
+{
+  mq_ensure_app ();
+  QWidget *pw = mq_window_qwidget (parent);
+  if (!pw) return nullptr;
+  auto *t = new MqTree;
+  t->parent = parent;
+  t->w = new Tree (t, pw);
+  t->w->hide ();
+  return t;
+}
+
+void mq_tree_destroy (MqTree *t)
+{
+  if (!t) return;
+  t->quiet = true;
+  if (t->w) delete t->w.data ();
+  delete t;
+}
+
+Window mq_tree_parent (MqTree *t) { return t ? t->parent : None; }
+
+void mq_tree_set_notify (MqTree *t, MqTreeNotify notify, void *data)
+{
+  if (!t) return;
+  t->notify = notify;
+  t->data = data;
+}
+
+void mq_tree_set_geometry (MqTree *t, int x, int y, int width, int height)
+{
+  if (!t || !t->w) return;
+  QRect g (x, y, qMax (1, width), qMax (1, height));
+  if (g == t->geometry) return;
+  t->geometry = g;
+  t->quiet = true;
+  t->w->setGeometry (g);
+  t->quiet = false;
+}
+
+void mq_tree_set_visible (MqTree *t, int visible)
+{
+  if (!t || !t->w || !t->w->isHidden () == !!visible) return;
+  t->w->setVisible (visible);
+  if (visible) t->w->raise ();
+}
+
+void mq_tree_set_name (MqTree *t, const char *name)
+{
+  if (t && t->w) t->w->setObjectName (QString::fromUtf8 (name ? name : ""));
+}
+
+void mq_tree_set_enabled (MqTree *t, int enabled)
+{
+  if (t && t->w) t->w->setEnabled (enabled);
+}
+
+void mq_tree_set_font_size (MqTree *t, int pixels)
+{
+  if (!t || !t->w) return;
+  QFont f = QApplication::font (t->w);
+  if (pixels > 0) f.setPixelSize (pixels);
+  if (f == t->w->font ()) return;
+  t->w->setFont (f);
+  for (int i = 0; i < t->rows.size (); i++) tree_apply (t->rows[i], f, t->flags[i]);
+}
+
+void mq_tree_set_colors (MqTree *t, long text, long background)
+{
+  if (!t || !t->w) return;
+  QPalette p = QApplication::palette (t->w);
+  if (text >= 0) p.setColor (QPalette::Text, QColor ((text >> 16) & 0xff, (text >> 8) & 0xff, text & 0xff));
+  if (background >= 0) p.setColor (QPalette::Base, QColor ((background >> 16) & 0xff, (background >> 8) & 0xff, background & 0xff));
+  if (p != t->w->palette ()) t->w->setPalette (p);
+}
+
+void mq_tree_set_items (MqTree *t, const MqTreeItem *items, int n)
+{
+  if (!t || !t->w) return;
+  QTreeWidget *w = t->w;
+  t->quiet = true;
+  bool same = n == t->rows.size ();
+  for (int i = 0; same && i < n; i++)
+    if (items[i].depth != t->depths[i] || QByteArray (items[i].text ? items[i].text : "") != t->texts[i]) same = false;
+  QFont base = w->font ();
+  if (!same) {
+    /* a new shape: built again, the top row kept */
+    int top = mq_tree_top (t);
+    w->clear ();
+    t->rows.resize (n);
+    t->texts.resize (n);
+    t->depths.resize (n);
+    t->flags.resize (n);
+    t->icons.resize (n);
+    QVector<QTreeWidgetItem *> parents;
+    for (int i = 0; i < n; i++) {
+      int d = qMax (0, qMin (items[i].depth, (int) parents.size ()));
+      parents.resize (d);
+      QTreeWidgetItem *it = d ? new QTreeWidgetItem (parents.last ()) : new QTreeWidgetItem (w);
+      it->setData (0, Qt::UserRole, i);
+      t->texts[i] = QByteArray (items[i].text ? items[i].text : "");
+      t->depths[i] = items[i].depth;
+      it->setText (0, QString::fromUtf8 (t->texts[i]));
+      t->rows[i] = it;
+      t->flags[i] = -1;
+      t->icons[i] = nullptr;
+      parents.append (it);
+    }
+    if (top >= 0 && top < n) mq_tree_set_top (t, top);
+  }
+  for (int i = 0; i < n; i++) {
+    QTreeWidgetItem *it = t->rows[i];
+    if (items[i].flags != t->flags[i]) {
+      t->flags[i] = items[i].flags;
+      tree_apply (it, base, items[i].flags);
+    }
+    bool open = items[i].flags & MQ_TREE_OPEN;
+    if (it->isExpanded () != open) it->setExpanded (open);
+    if (items[i].icon != t->icons[i]) {
+      t->icons[i] = items[i].icon;
+      if (items[i].icon && items[i].icon_width > 0 && items[i].icon_height > 0) {
+        QImage img ((const uchar *) items[i].icon, items[i].icon_width, items[i].icon_height, QImage::Format_ARGB32);
+        it->setIcon (0, QIcon (QPixmap::fromImage (img.copy ())));
+        if (w->iconSize ().height () < items[i].icon_height || w->iconSize ().width () < items[i].icon_width)
+          w->setIconSize (QSize (qMax (w->iconSize ().width (), items[i].icon_width),
+                                 qMax (w->iconSize ().height (), items[i].icon_height)));
+      } else
+        it->setIcon (0, QIcon ());
+    }
+  }
+  t->quiet = false;
+}
+
+void mq_tree_set_top (MqTree *t, int row)
+{
+  if (!t || !t->w || row < 0 || row >= t->rows.size () || row == mq_tree_top (t)) return;
+  bool q = t->quiet;
+  t->quiet = true;
+  t->w->scrollToItem (t->rows[row], QAbstractItemView::PositionAtTop);
+  t->quiet = q;
+}
+
+int mq_tree_top (MqTree *t)
+{
+  if (!t || !t->w || t->rows.isEmpty ()) return 0;
+  int r = tree_row (t->w->itemAt (QPoint (1, 1)));
+  return r >= 0 ? r : 0;
+}
+
+}  // extern "C"
+
+QWidget *mq_tree_qwidget (MqTree *t) { return t ? t->w.data () : nullptr; }

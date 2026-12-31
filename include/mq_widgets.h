@@ -154,6 +154,45 @@ int mq_list_top (MqList *l);
 typedef void (*MqListNotify) (MqList *l, int what, int row, void *data);
 void mq_list_set_notify (MqList *l, MqListNotify notify, void *data);
 
+/* ---- a Qt tree view showing a toolkit's tree ----
+ * The toolkit gives the rows it shows (children of open items only), in
+ * order, each with its depth; Qt reports clicks (MqList's MQ_LIST_*, row
+ * being the index in those rows) and the open / close arrows, and the
+ * toolkit gives the rows again. */
+typedef struct MqTree MqTree;
+
+enum {
+  MQ_TREE_OPEN = 1 << 16,       /* an item's children are shown */
+  MQ_TREE_CHILDREN = 1 << 17    /* it has children (an arrow) */
+};
+enum {
+  MQ_TREE_OPENED = 6,           /* the user opened row (its arrow) */
+  MQ_TREE_CLOSED = 7            /* the user closed row */
+};
+
+typedef struct {
+  const char *text;   /* UTF-8 */
+  int flags;          /* MQ_ITEM_* (BOLD, ITALIC, DISABLED, SELECTED), MQ_TREE_* */
+  int depth;          /* 0: top level */
+  const unsigned int *icon;   /* ARGB pixels, or NULL (as MqListItem's) */
+  int icon_width, icon_height;
+} MqTreeItem;
+
+MqTree *mq_tree_new (Display *dpy, Window parent);
+void mq_tree_destroy (MqTree *t);
+Window mq_tree_parent (MqTree *t);
+void mq_tree_set_geometry (MqTree *t, int x, int y, int width, int height);
+void mq_tree_set_visible (MqTree *t, int visible);
+void mq_tree_set_enabled (MqTree *t, int enabled);
+void mq_tree_set_name (MqTree *t, const char *name);
+void mq_tree_set_font_size (MqTree *t, int pixels);   /* 0: Qt's */
+void mq_tree_set_colors (MqTree *t, long text, long background);   /* -1: Qt's */
+void mq_tree_set_items (MqTree *t, const MqTreeItem *items, int n);
+void mq_tree_set_top (MqTree *t, int row);
+int mq_tree_top (MqTree *t);
+typedef void (*MqTreeNotify) (MqTree *t, int what, int row, void *data);
+void mq_tree_set_notify (MqTree *t, MqTreeNotify notify, void *data);
+
 #ifdef __cplusplus
 }
 #endif

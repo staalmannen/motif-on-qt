@@ -6,7 +6,8 @@
  *   wait <ms>                      pause
  *   key [<widget>] <keys>          key presses (QKeySequence syntax: n, Ctrl+Q, PgDown)
  *   click <widget> [1|2|3] [x y]   press and release a mouse button
- *   click <list> row <n> [double] [ctrl] [shift]  click row n (from 0) of a Qt list view
+ *   click <list> row <n> [double] [ctrl] [shift] [arrow]  click row n (from 0) of a Qt
+ *                                  list or tree view (arrow: a tree row's open / close arrow)
  *   drag <widget> x1 y1 x2 y2      drag with button 1 held
  *   type <widget> <text>           type text
  *   dialog [<answer>]              answer the open Qt dialog (mq_dialogs.h):
@@ -22,6 +23,7 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include <QAbstractItemView>
+#include <QTreeView>
 #include <QFileDialog>
 #include <QMenu>
 #include <QPointer>
@@ -198,10 +200,17 @@ static void run_step (QStringList &steps)
       auto *v = qobject_cast<QAbstractItemView *> (named);
       if (!v && named) v = named->findChild<QAbstractItemView *> ();   /* the list inside a toolkit widget */
       QModelIndex i = v ? v->model ()->index (a[2].toInt (), 0) : QModelIndex ();
+      auto *tv = qobject_cast<QTreeView *> (v);
+      if (tv) {   /* a tree: rows in the order shown */
+        i = tv->model ()->index (0, 0);
+        for (int n = a[2].toInt (); n > 0 && i.isValid (); n--) i = tv->indexBelow (i);
+      }
       if (!i.isValid ()) { fprintf (stderr, "script: no row for: %s\n", qPrintable (step)); continue; }
       v->scrollTo (i);
       QWidget *vp = v->viewport ();
       QPointF pos = v->visualRect (i).center ();
+      if (tv && a.mid (3).contains ("arrow"))   /* its open / close arrow */
+        pos = QPointF (v->visualRect (i).left () - tv->indentation () / 2.0, pos.y ());
       QPointF global = vp->mapToGlobal (pos);
       bool twice = a.mid (3).contains ("double");
       Qt::KeyboardModifiers mods = (a.mid (3).contains ("ctrl") ? Qt::ControlModifier : Qt::NoModifier)
