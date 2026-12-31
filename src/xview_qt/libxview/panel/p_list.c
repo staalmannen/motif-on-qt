@@ -98,7 +98,6 @@ static Xv_opaque    locate_next_choice();
 static void	    make_row_visible();
 static Row_info	   *next_row();
 static void	    paint_list_box();
-static void	    paint_list_box_border();
 static void	    paint_row();
 static void	    paint_title_box();
 static void	    panel_list_create_displayarea();
@@ -2267,18 +2266,8 @@ panel_list_paint(item_public)
 
     /* Paint the value (i.e., the Scrolling List) */
     if (dp->initialized) {
-	/* Note: paint_list_box is called first because it calls
-	 * paint_list_box_border.  paint_list_box_border paints the
-	 * border for both the list box and the title box.  If the
-	 * PANEL_LIST is inactive, paint_list_box will gray out the
-	 * rows and the border around the rows.  Next, paint_title_box
-	 * paints its title and then, if inactive, grays out the title
-	 * and its portion of the border.
-	 *   Reversing the order of these calls would leave the border
-	 * around the title not grayed out.
-	 *   Sorry if this is a bit confusing, but titles were added
-	 * after the original design.
-	 */
+	/* motif-on-qt: Qt's list view draws the list and its frame;
+	 * XView draws the title above it */
 	paint_list_box(dp);  /* including border for title */
 	if (dp->TITLE)
 	    paint_title_box(dp);
@@ -2370,38 +2359,12 @@ show_focus_win(item_public)
     Panel_item	    item_public;
 {
     Panel_list_info *dp = PANEL_LIST_PRIVATE(item_public);
-    Frame	    frame;
-    Item_info      *ip = ITEM_PRIVATE(item_public);
-    Rect	    rect;
-    int		    x;
-    int		    y;
 
-    if (xvq_find(dp) && xvq_find(dp)->shown) {
-	/* motif-on-qt: Qt shows the rows (the focus row is kept visible) */
-	if (dp->focus_row)
-	    make_row_visible(dp, dp->focus_row->row);
-	xvq_dirty();
-	return;
-    }
-    frame = xv_get(PANEL_PUBLIC(ip->panel), WIN_FRAME);
-    xv_set(frame, FRAME_FOCUS_DIRECTION, FRAME_FOCUS_RIGHT, NULL);
-    x = dp->list_box.r_left;
-    if (dp->focus_row) {
+    /* motif-on-qt: Qt shows the rows and the focus (the focus row is
+     * kept visible); no OPEN LOOK location cursor */
+    if (dp->focus_row)
 	make_row_visible(dp, dp->focus_row->row);
-	(void) get_row_rect(dp, dp->focus_row, &rect);
-	y = rect.r_top +
-	    (rect.r_height - FRAME_FOCUS_RIGHT_HEIGHT)/2;
-    } else
-	y = dp->list_box.r_top;
-    if (!dp->focus_win_shown ||
-	x != dp->focus_win_x ||
-	y != dp->focus_win_y) {
-	dp->focus_win_x = x;
-	dp->focus_win_y = y;
-	panel_show_focus_win(item_public, frame,
-			     dp->focus_win_x, dp->focus_win_y);
-	dp->focus_win_shown = TRUE;
-    }
+    xvq_dirty();
 }
 
 
@@ -3479,305 +3442,28 @@ next_row(dp, row, n)
 
 
 static void
-paint_list_box(dp)
+paint_list_box(dp)	/* motif-on-qt: Qt's list view draws the rows */
     Panel_list_info *dp;
 {
-    Xv_Drawable_info *info;
-    Item_info	   *ip = ITEM_FROM_PANEL_LIST(dp);
-    Row_info	   *row;
-    Xv_Window	    pw;
-    Xv_Screen      screen;
-    GC             *gc_list;
-
-    if (xvq_find(dp))
-	xvq_dirty();		/* motif-on-qt */
-
-    /* Paint list box border.
-     *   Dashed = Scrolling List does not have keyboard focus
-     *   Solid = Scrolling List has keyboard focus
-     */
-    paint_list_box_border(dp);
-
-    /* Paint (visible) rows */
-    for (row=dp->rows; row; row=row->next)
-	paint_row(dp, row);
-
-    if (ip->panel->status.has_input_focus && ip->panel->kbd_focus_item == ip) {
-	if (!dp->focus_row || row_visible(dp, dp->focus_row->row))
-	    /* update position of Location Cursor */
-	    show_focus_win(ITEM_PUBLIC(ip));
-	else
-	    hide_focus_win(ITEM_PUBLIC(ip));
-    }
-    
-    if (inactive(ip)) {
-	PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    screen = xv_screen(info);
-  	    gc_list = (GC *)xv_get(screen,  SCREEN_OLGC_LIST, pw);
-	    screen_adjust_gc_color(pw, SCREEN_INACTIVE_GC);
-	    XFillRectangle(xv_display(info), xv_xid(info),
-			   gc_list[SCREEN_INACTIVE_GC],
-			   dp->list_box.r_left, dp->list_box.r_top,
-			   dp->list_box.r_width, dp->list_box.r_height);
-	PANEL_END_EACH_PAINT_WINDOW
-    }
+    xvq_dirty();
+    if (dp->text_item_row && !dp->text_item_row->f.show)
+	paint_row(dp, dp->text_item_row);
 }
 
 
 static void
-paint_list_box_border(dp)   /* paints border around list_box + title_rect */
-    Panel_list_info *dp;
-{
-    Display	   *display;
-    GC		    gc;
-    int		    gc_mask;
-    XGCValues	    gc_values;
-    Xv_Drawable_info *info;
-    Item_info	   *ip = ITEM_FROM_PANEL_LIST(dp);
-    GC             *gc_list;
-    Xv_window	    pw;
-    Rect	    rect;
-    Xv_Screen       screen;
-    Drawable	    xid;
-
-    /* Paint list box border */
-    rect = dp->list_box;
-    if (dp->TITLE) {
-	rect.r_top = dp->title_rect.r_top;
-	rect.r_height += dp->title_rect.r_height;
-    }
-    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-        screen = xv_screen(info);
-        gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	display = xv_display(info);
-	xid = xv_xid(info);
-	if (ip->panel->status.three_d) {
-
-	    /*
-	     * Note:  chiseled separator line requires 2
-	     * OLGX calls -- one invoked and one normal.
-	     */
-	    olgx_draw_box(ip->panel->ginfo, xid,
-			  rect.r_left, rect.r_top,
-			  rect.r_width, rect.r_height,
-			  OLGX_INVOKED, FALSE);
-	    olgx_draw_box(ip->panel->ginfo, xid,
-			  rect.r_left+1, rect.r_top+1,
-			  rect.r_width-2, rect.r_height-2,
-			  OLGX_NORMAL, FALSE);
-	} else {
-	    if (ip->color_index >= 0) {
-		gc = gc_list[SCREEN_NONSTD_GC];
-		XSetForeground(display, gc_list[SCREEN_NONSTD_GC],
-		    (unsigned int)xv_get(xv_cms(info), CMS_PIXEL, ip->color_index));
-		gc_values.line_style = LineSolid;
-		gc_mask = GCLineStyle;
-		XChangeGC(display, gc, gc_mask, &gc_values);
-	    } else {
-		gc = gc_list[SCREEN_SET_GC];
-	    }
-	    XDrawRectangle(display, xid, gc,
-			   rect.r_left, rect.r_top,
-			   rect.r_width - 1, rect.r_height - 1);
-	}
-    PANEL_END_EACH_PAINT_WINDOW
-}
-
-
-static void
-paint_row(dp, row)
+paint_row(dp, row)	/* motif-on-qt: Qt's list view draws the rows */
     Panel_list_info *dp;
     Row_info *row;
 {
-    Display	   *display;
-    int		    fg_pixval;	/* foreground pixel value */
-    Xv_Font	    font;
-    int		    gc_mask;
-    XGCValues	    gc_values;
-    Xv_Drawable_info *info;
-    Item_info	   *ip = ITEM_FROM_PANEL_LIST(dp);
-    GC		    gc;
-    Xv_window	    pw;
-    Rect	    row_rect;
-    int		    save_black;
-    Rect	    string_rect;
-    Item_info	   *text_item_private;
-    Drawable	    xid;
-    Xv_Screen      screen;
-    GC             *gc_list;
-#ifdef OW_I18N
-    XFontSet	    font_set;
-#endif /* OW_I18N */
+    Item_info *text_item_private;
 
-    if (xvq_find(dp))
-	xvq_dirty();		/* motif-on-qt: a row changed */
-    if (!get_row_rect(dp, row, &row_rect))
-	return;
-    if (row->STRING)
-    {
-	string_rect.r_left = dp->list_box.r_left + dp->string_x;
-	string_rect.r_top = row_rect.r_top;
-	string_rect.r_width = row_rect.r_width - dp->string_x +
-	    LIST_BOX_BORDER_WIDTH + ROW_MARGIN;
-	string_rect.r_height = row_rect.r_height;
-    } else
-	string_rect = row_rect;
-
-    /* Clear row */
-    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	display = xv_display(info);
-	xid = xv_xid(info);
-	XClearArea(display, xid, row_rect.r_left, row_rect.r_top,
-		   row_rect.r_width, row_rect.r_height, False);
-	if (!row->f.show && row == dp->text_item_row) {
-	    text_item_private = ITEM_PRIVATE(dp->text_item);
-	    (*text_item_private->ops.panel_op_paint) (dp->text_item);
-	}
-    PANEL_END_EACH_PAINT_WINDOW
-
-    if (!row->f.show)
-	return;
-
-    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	screen = xv_screen(info);
-        gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	display = xv_display(info);
-	xid = xv_xid(info);
-	if (ip->color_index >= 0)
-	    fg_pixval = (unsigned int)xv_get(xv_cms(info), CMS_PIXEL, ip->color_index);
-
-	/* If 3D, read mode, and row is selected, then draw a recessed box */
-	if (ip->panel->status.three_d && !dp->edit_mode && row->f.selected) {
-	    if (ip->color_index >= 0) {
-		save_black = olgx_get_single_color(ip->panel->ginfo,
-						   OLGX_BLACK);
-		olgx_set_single_color(ip->panel->ginfo, OLGX_BLACK, fg_pixval,
-				      OLGX_SPECIAL);
-	    }
-	    olgx_draw_box(ip->panel->ginfo, xid,
-		row_rect.r_left, row_rect.r_top,
-		row_rect.r_width, row_rect.r_height,
-		OLGX_INVOKED, TRUE);
-	    if (ip->color_index >= 0)
-		olgx_set_single_color(ip->panel->ginfo, OLGX_BLACK, save_black,
-				      OLGX_SPECIAL);
-	}
-
-	/* Paint text */
-	if (row->STRING)
-	{
-	    /* I have no idea if this is the proper solution, but it fixes */
-	    /* the bug that causes PANEL_LISTS to be drawn with the wrong */
-	    /* foreground-color sometimes. */
-	    /* martin-2.buck@student.uni-ulm.de */
-#if 1
-	    XSetForeground(display, gc_list[SCREEN_TEXT_GC],
-			   (ip->color_index >= 0) ? fg_pixval : xv_fg(info));
-#else
-	    if (ip->color_index >= 0) {
-		XSetForeground(display, gc_list[SCREEN_TEXT_GC],
-		    fg_pixval);
-	    }
-#endif
-	    if (row->font) {
-		font = row->font;
-#ifndef OW_I18N
-		XSetFont(display, gc_list[SCREEN_TEXT_GC],
-			 xv_get(font, XV_XID));
-#endif /* OW_I18N */
-	    } else
-		font = dp->font;
-#ifdef OW_I18N
-	    font_set = (XFontSet)xv_get(font, FONT_SET_ID); 
-	    XwcDrawString(display, xid, font_set, gc_list[SCREEN_TEXT_GC],
-			  string_rect.r_left,
-			  string_rect.r_top 
-			  	+ ((string_rect.r_height + panel_fonthome(font)) / 2) 
-			  	- 1,
-			  row->STRING, 
-			  row->display_str_len
-			  );
-#else
-	    XDrawString(display, xid, gc_list[SCREEN_TEXT_GC],
-			string_rect.r_left,
-			string_rect.r_top 
-				+ ((string_rect.r_height + panel_fonthome(font)) / 2) 
-			  	- 1,
-			row->string, 
-			row->display_str_len
-			);
-	    if (row->font) {
-		/* Set the text gc back to the standard font */
-		XSetFont(display, gc_list[SCREEN_TEXT_GC],
-			 ip->panel->std_font_xid);
-	    }
-#endif /* OW_I18N */
-	    if (ip->color_index >= 0) {
-		XSetForeground(display, gc_list[SCREEN_TEXT_GC],
-			       xv_fg(info));
-	    }
-	}
-
-	if (dp->edit_mode && row->f.edit_selected) {
-	    /* Invert text */
-	    panel_pw_invert(pw, &row_rect, ip->color_index);
-	}
-
-	/* Paint glyph */
-	if (row->glyph)
-	    /*
-	     * center glyph both vertically and horizontally.  since we can't
-	     * break compatibility by increasing the size of the row, move the
-	     * glyph over by 1/2 the COL_GAP so there is at least enough room
-	     * to show hilighting around it.  the OL File Choosing Spec wants
-	     * 10 pixels at the default font...
-	     */
-	    panel_paint_svrim(pw, row->glyph, 
-			      row_rect.r_left + (PANEL_LIST_COL_GAP / 2), 
-			      row_rect.r_top + ((row_rect.r_height - row->glyph->pr_height) / 2),
-			      ip->color_index, 
-			      (dp->edit_mode && row->f.edit_selected) ? (Pixrect *)NULL : row->mask_glyph
-			      );
-
-	if (row->f.selected &&
-	    (!ip->panel->status.three_d || dp->edit_mode)) {
-	    /* Box text */
-	    if (ip->color_index < 0) {
-		if (!dp->edit_mode)
-		    gc = gc_list[SCREEN_SET_GC];
-		else
-		    gc = gc_list[SCREEN_DIM_GC];
-	    } else {
-		gc = gc_list[SCREEN_NONSTD_GC];
-		XSetForeground(display, gc, fg_pixval);
-		if (!dp->edit_mode) {
-		    gc_values.line_style = LineSolid;
-		    gc_mask = GCLineStyle;
-		} else {
-		    gc_values.line_style = LineDoubleDash;
-		    gc_values.dashes = 1;
-		    gc_mask = GCLineStyle | GCDashList;
-		}
-		XChangeGC(display, gc, gc_mask, &gc_values);
-	    }
-	    XDrawRectangle(display, xid, gc,
-		       row_rect.r_left, row_rect.r_top,
-		       row_rect.r_width - 1, row_rect.r_height - 1);
-	}
-
-    if ( row->f.row_inactive ) {
-	screen_adjust_gc_color(pw, SCREEN_INACTIVE_GC);
-	XFillRectangle(xv_display(info), xv_xid(info),
-		       gc_list[SCREEN_INACTIVE_GC],
-		       row_rect.r_left, row_rect.r_top,
-		       row_rect.r_width, row_rect.r_height);
+    xvq_dirty();
+    if (!row->f.show && row == dp->text_item_row && dp->text_item) {
+	/* edit mode's text item, over Qt's row */
+	text_item_private = ITEM_PRIVATE(dp->text_item);
+	(*text_item_private->ops.panel_op_paint) (dp->text_item);
     }
-
-    PANEL_END_EACH_PAINT_WINDOW
 }
 
 
