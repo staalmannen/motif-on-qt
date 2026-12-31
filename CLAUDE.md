@@ -28,7 +28,8 @@ quit"` (see docs/testing.md).
   `config.h` are ours; Vendor.c is built with its VendorShell renamed);
   `src/xpm.cpp` the Xpm API; `src/xim.cpp` input methods (XIM, XmIm);
   `src/xaw_qt.cpp` Qt style faces for Athena's buttons, labels, scroll bars
-  and menus (behaviour stays libXaw's), and Text as a Qt plain text edit
+  and menus (behaviour stays libXaw's; SimpleMenus of plain entries run as
+  Qt menus from XtPopup: `mq_xaw_run_menu`), and Text as a Qt plain text edit
   (mq_widgets.h; the source stays the model, keys bound to other actions
   go to Xt: `mq_translation_actions`), List as a Qt list view on Xaw's
   grid (clicks go to its translations as button events at the item)

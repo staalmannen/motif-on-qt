@@ -107,6 +107,15 @@ the menu of "Options" is open, "Green" is set):
 
 ![](docs/screenshots/athena-faces.png)
 
+A SimpleMenu of plain entries (SmeBSB, SmeLine), popped up by a
+MenuButton or Xt's MenuPopup action, runs as a real Qt menu: entry labels,
+left bitmaps (check marks) as icons, greyed insensitive entries, lines as
+separators, the menu label as a title and `menuName` submenus as Qt
+submenus. The popup callbacks run first, so check marks set there show;
+the chosen entry's notify method (its callbacks) and the popdown callbacks
+run afterwards, as in libXaw. Menus with entries of other classes keep the
+face above.
+
 A program's own subclass that draws itself keeps its drawing. Tooltips
 (`XtNtip`) are Qt tooltips.
 

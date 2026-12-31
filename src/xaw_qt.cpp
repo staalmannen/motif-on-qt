@@ -747,3 +747,102 @@ void mq_xaw_sync (Widget w, QWidget *qw)
     break;
   }
 }
+
+/* ======================================================================
+ * Athena's SimpleMenu as a Qt menu: a menu of plain entries (SmeBSB,
+ * SmeLine, blank Sme), popped up with a grab, runs as a Qt menu at the
+ * shell's position; the popup callbacks run first (programs set check
+ * marks there), the chosen entry's notify method afterwards, as Athena's
+ * own notify() action does, then the popdown callbacks. Entries naming a
+ * submenu (menuName) become Qt submenus. Other entry classes keep
+ * Athena's drawn menu.
+ * ====================================================================== */
+#include <mq_menus.h>
+#pragma weak smeClassRec
+
+static Widget xaw_find_menu (Widget ref, const char *name)
+{
+  for (Widget w = ref; w; w = XtParent (w))
+    if (Widget m = XtNameToWidget (w, name)) return m;
+  return nullptr;
+}
+
+static bool xaw_menu_plain (Widget shell, int depth)
+{
+  if (!shell || depth > 6 || !&simpleMenuClassRec || !is_class (shell, &simpleMenuClassRec)) return false;
+  CompositeWidget cw = (CompositeWidget) shell;
+  int n = 0;
+  for (Cardinal i = 0; i < cw->composite.num_children; i++) {
+    Widget e = cw->composite.children[i];
+    if (!XtIsManaged (e)) continue;
+    if (is_class (e, &smeBSBClassRec)) {
+      SmeBSBObject b = (SmeBSBObject) e;
+      if (b->sme_bsb.menu_name && !xaw_menu_plain (xaw_find_menu (shell, b->sme_bsb.menu_name), depth + 1)) return false;
+    } else if (!is_class (e, &smeLineClassRec) && !(&smeClassRec && is_class (e, &smeClassRec))) return false;
+    n++;
+  }
+  return n > 0;
+}
+
+static void xaw_menu_icon (MqMenu *m, int id, Pixmap p, QColor fg)
+{
+  if (!p || p == None) return;
+  Window root; int x, y; unsigned w, h, bw, depth = 24;
+  XGetGeometry (mq_display, p, &root, &x, &y, &w, &h, &bw, &depth);
+  QImage img = mq_pixmap_qt (p).toImage ().convertToFormat (QImage::Format_ARGB32);
+  if (img.isNull ()) return;
+  if (depth == 1)   /* a bitmap: set bits in the text colour, the rest clear */
+    for (int yy = 0; yy < img.height (); yy++) {
+      QRgb *row = (QRgb *) img.scanLine (yy);
+      for (int xx = 0; xx < img.width (); xx++) row[xx] = qGray (row[xx]) > 127 ? fg.rgba () : 0;
+    }
+  mq_menu_set_icon (m, id, (const unsigned int *) img.constBits (), img.width (), img.height ());
+}
+
+static void xaw_menu_build (MqMenu *m, Widget shell, QVector<Widget> &entries, QVector<Widget> &shells)
+{
+  shells.append (shell);
+  mq_call (shell, XtNpopupCallback, nullptr);
+  SimpleMenuWidget smw = (SimpleMenuWidget) shell;
+  if (smw->simple_menu.label_string && *smw->simple_menu.label_string)
+    mq_menu_add_title (m, mq_mb_decode (smw->simple_menu.label_string).toUtf8 ().constData ());
+  QColor fg = QApplication::palette ().color (QPalette::WindowText);
+  CompositeWidget cw = (CompositeWidget) shell;
+  for (Cardinal i = 0; i < cw->composite.num_children; i++) {
+    Widget e = cw->composite.children[i];
+    if (!XtIsManaged (e)) continue;
+    if (is_class (e, &smeLineClassRec)) { mq_menu_add_separator (m); continue; }
+    if (!is_class (e, &smeBSBClassRec)) continue;   /* a blank entry */
+    SmeBSBObject b = (SmeBSBObject) e;
+    QString label = b->sme_bsb.label ? mq_mb_decode (b->sme_bsb.label) : QString::fromLocal8Bit (XtName (e));
+    label.replace ('&', "&&");
+    int fl = XtIsSensitive (e) ? 0 : MQ_MENU_DISABLED;
+    if (b->sme_bsb.menu_name) {
+      xaw_menu_build (mq_menu_add_submenu (m, label.toUtf8 ().constData (), fl),
+                      xaw_find_menu (shell, b->sme_bsb.menu_name), entries, shells);
+      continue;
+    }
+    int id = entries.size ();
+    entries.append (e);
+    mq_menu_add_item (m, label.toUtf8 ().constData (), nullptr, fl, id);
+    xaw_menu_icon (m, id, b->sme_bsb.left_bitmap, fg);
+  }
+}
+
+bool mq_xaw_run_menu (Widget shell, XtGrabKind grab)
+{
+  if (grab == XtGrabNone || !xaw_menu_plain (shell, 0)) return false;
+  QVector<Widget> entries, shells;
+  MqMenu *m = mq_menu_new ();
+  xaw_menu_build (m, shell, entries, shells);
+  Position x = shell->core.x, y = shell->core.y;
+  int r = mq_menu_popup (mq_display, m, x, y, 0, -1, nullptr, 0, -1);
+  mq_menu_free (m);
+  if (r >= 0 && r < entries.size () && XtIsSensitive (entries[r])) {
+    Widget e = entries[r];
+    SmeObjectClass c = (SmeObjectClass) XtClass (e);
+    if (c->sme_class.notify) c->sme_class.notify (e);
+  }
+  for (int i = shells.size () - 1; i >= 0; i--) mq_call (shells[i], XtNpopdownCallback, nullptr);
+  return true;
+}

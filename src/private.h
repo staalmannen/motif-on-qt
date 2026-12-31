@@ -312,6 +312,7 @@ QPixmap mq_pixmap_qt (Pixmap p);
  * (xaw_qt.cpp) and Xaw's expose is not run. */
 bool mq_xaw_qt_face (Widget w);
 void mq_xaw_sync (Widget w, QWidget *qw);
+bool mq_xaw_run_menu (Widget shell, XtGrabKind grab);
 /* the Qt font of an X font set (xlib.cpp) */
 QFont mq_fontset_qfont (XFontSet set);
 
