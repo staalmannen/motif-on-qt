@@ -9,6 +9,7 @@
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
 #include "private.h"
+#include <QDateTime>
 #include <QtGui/qtguiglobal.h>
 #if QT_CONFIG(opengl)
 #include <QOpenGLContext>
@@ -1294,24 +1295,47 @@ protected:
   /* a Qt widget inside (mq_widgets.h) taking the focus or giving it back
    * is no focus change for the X window */
   bool child_focus_ = false;
+  bool x_focus_ = false;         /* the X window has the focus (FocusIn sent) */
   void focusInEvent (QFocusEvent *e) override
   {
     if (child_focus_) { child_focus_ = false; return; }
+    x_focus_ = true;
     XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
   }
   void focusOutEvent (QFocusEvent *e) override
   {
     QWidget *f = QApplication::focusWidget ();
     if (f && f != this && isAncestorOf (f) && !of (f)) { child_focus_ = true; return; }
+    x_focus_ = false;
     XEvent xe; if (mq_qt_to_xevent_win (id, this, e, &xe)) deliver (xe, false);
   }
 public:
+  /* a Qt widget inside took the focus from outside the X window (the
+   * window had not had it): in X the window gets it; and gave it to
+   * something outside: the window loses it */
+  void child_took_focus ()
+  {
+    if (x_focus_) { child_focus_ = true; return; }
+    x_focus_ = child_focus_ = true;
+    QFocusEvent fe (MQ_QFocusIn, Qt::OtherFocusReason);
+    XEvent xe; if (mq_qt_to_xevent_win (id, this, &fe, &xe)) deliver (xe, false);
+  }
+  void child_gave_focus ()
+  {
+    QWidget *f = QApplication::focusWidget ();
+    if (f && (f == this || isAncestorOf (f))) return;   /* still inside */
+    if (!x_focus_) return;
+    x_focus_ = child_focus_ = false;
+    QFocusEvent fe (MQ_QFocusOut, Qt::OtherFocusReason);
+    XEvent xe; if (mq_qt_to_xevent_win (id, this, &fe, &xe)) deliver (xe, false);
+  }
   /* the window was deactivated or activated while the Qt widget inside
    * had the focus: the X window loses or gets it */
   void child_focus (bool in)
   {
     if (child_focus_ == in) return;
     child_focus_ = in;
+    x_focus_ = in;
     QFocusEvent fe (in ? MQ_QFocusIn : MQ_QFocusOut, Qt::ActiveWindowFocusReason);
     XEvent xe; if (mq_qt_to_xevent_win (id, this, &fe, &xe)) deliver (xe, false);
   }
@@ -1324,6 +1348,17 @@ protected:
 void mq_window_child_focus (QWidget *top, bool in)
 {
   if (MqXWindow *x = MqXWindow::of (top)) x->child_focus (in);
+}
+
+/* a Qt widget inside an X window (mq_widgets.h) got or lost the focus */
+void mq_xwindow_child_focus_changed (QWidget *child, bool in)
+{
+  for (QWidget *p = child ? child->parentWidget () : nullptr; p; p = p->parentWidget ())
+    if (MqXWindow *x = MqXWindow::of (p)) {
+      if (in) x->child_took_focus ();
+      else x->child_gave_focus ();
+      return;
+    }
 }
 
 /* ---------- windows ---------- */
@@ -1574,6 +1609,10 @@ Status XGetWindowAttributes (Display * a0_, Window w, XWindowAttributes *a)
   a->x = qw->x () - b; a->y = qw->y () - b; a->width = qw->width (); a->height = qw->height ();
   a->border_width = b;
   a->map_state = qw->isVisible () ? IsViewable : IsUnmapped;
+  /* what the program selected (XView adds PropertyChangeMask to this and
+   * sets it back: a 0 here would take its key events away) */
+  auto it = drawables ().constFind (w);
+  if (it != drawables ().constEnd ()) a->your_event_mask = a->all_event_masks = it->event_mask;
   return 1;
 }
 
@@ -2040,6 +2079,25 @@ Status XGetClassHint (Display * a0_, Window w, XClassHint *hint)
   return 1;
 }
 
+/* PropertyNotify for a window that selected PropertyChangeMask (XView
+ * learns the server time from one: xv_sel_get_last_event_time) */
+static void property_notify (Window w, Atom property, int state)
+{
+  auto it = drawables ().constFind (w);
+  if (it == drawables ().constEnd () || !(it->event_mask & PropertyChangeMask)) return;
+  XEvent xe;
+  memset (&xe, 0, sizeof xe);
+  xe.xproperty.type = PropertyNotify;
+  xe.xproperty.display = mq_display;
+  xe.xproperty.window = w;
+  xe.xproperty.atom = property;
+  xe.xproperty.state = state;
+  /* milliseconds, as the server's time is */
+  xe.xproperty.time = (Time) (QDateTime::currentMSecsSinceEpoch () & 0xffffffff);
+  mq_queue_xevent (xe);
+  mq_wake_connection ();
+}
+
 int XChangeProperty (Display * a0_, Window w, Atom property, Atom a3_, int format, int mode, _Xconst unsigned char *data, int n)
 { MQ_FWD (XChangeProperty, a0_, a0_, w, property, a3_, format, mode, data, n);
   if (format != 8 && format != 16 && format != 32) return 1;   /* BadValue */
@@ -2063,6 +2121,7 @@ int XChangeProperty (Display * a0_, Window w, Atom property, Atom a3_, int forma
       if ((Atom) atoms[i] == take) r.take_focus_protocol = true;
     }
   }
+  property_notify (w, property, PropertyNewValue);
   return 1;
 }
 
@@ -2087,11 +2146,15 @@ int XGetWindowProperty (Display * a0_, Window w, Atom property, long a3_, long a
   *prop = (unsigned char *) malloc (count * unit + 1);
   memcpy (*prop, v.data.constData () + first * unit, count * unit);
   (*prop)[count * unit] = 0;
-  if (del && *bytes_after == 0) it->props.remove (property);
+  if (del && *bytes_after == 0) { it->props.remove (property); property_notify (w, property, PropertyDelete); }
   return Success;
 }
 
-int XDeleteProperty (Display * a0_, Window w, Atom property) { MQ_FWD (XDeleteProperty, a0_, a0_, w, property); drawables ()[w].props.remove (property); return 1; }
+int XDeleteProperty (Display * a0_, Window w, Atom property)
+{ MQ_FWD (XDeleteProperty, a0_, a0_, w, property);
+  if (drawables ()[w].props.remove (property)) property_notify (w, property, PropertyDelete);
+  return 1;
+}
 /* an event a program sends goes into the queue like the server's (XForms
  * and Xlib programs wake themselves, or their windows, with these) */
 Status XSendEvent (Display * a0_, Window w, Bool, long, XEvent *e)

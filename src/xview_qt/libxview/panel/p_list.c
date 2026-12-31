@@ -408,7 +408,8 @@ xvq_sync(dp)
     items = (MqListItem *) calloc(n ? n : 1, sizeof *items);
     texts = (char **) calloc(n ? n : 1, sizeof *texts);
     for (i = 0, row = dp->rows; row && i < n; row = row->next, i++) {
-	texts[i] = xvq_utf8((unsigned char *) (row->string ? row->string : ""));
+	/* a row edited in place shows empty under the text item */
+	texts[i] = xvq_utf8((unsigned char *) (row->string && row->f.show ? row->string : ""));
 	items[i].text = texts[i];
 	items[i].color = -1;
 	if (row->f.row_inactive)
@@ -420,7 +421,8 @@ xvq_sync(dp)
 	    if (name && strstr(name, "bold"))
 		items[i].flags |= MQ_ITEM_BOLD;
 	}
-	items[i].icon = xvq_icon(row->glyph, row->mask_glyph, &items[i].icon_width, &items[i].icon_height);
+	if (row->f.show)
+	    items[i].icon = xvq_icon(row->glyph, row->mask_glyph, &items[i].icon_width, &items[i].icon_height);
     }
     mq_list_set_items(d->l, items, n);
     for (i = 0; i < n; i++)
@@ -442,8 +444,8 @@ xvq_sync(dp)
     }
     mq_list_set_geometry(d->l, x, y, w, h);
     mq_list_set_enabled(d->l, !inactive(ip));
-    /* edit mode's text item edits a row in place: XView paints */
-    show = !hidden(ip) && !dp->text_item_row;
+    /* edit mode's text item edits a row in place over Qt's row */
+    show = !hidden(ip);
     mq_list_set_visible(d->l, show);
     if (!show && dp->list_sb && !hidden(ip) && !xv_get(dp->list_sb, XV_SHOW))
 	xv_set(dp->list_sb, XV_SHOW, TRUE, NULL);
@@ -458,6 +460,23 @@ xvq_sync(dp)
 	mq_list_set_top(d->l, top);
     }
     return show;
+}
+
+/* the y of edit mode's text item over row (Qt's row), else XView's y */
+static int
+xvq_edit_y(dp, row, font, y)
+    Panel_list_info *dp;
+    Row_info	   *row;
+    Xv_font	    font;
+    int		    y;
+{
+    Xvq_list	   *d;
+    int		    qx, qy, qw, qh;
+
+    if (xvq_sync(dp) && (d = xvq_find(dp)) &&
+	mq_list_row_rect(d->l, row->row, &qx, &qy, &qw, &qh))
+	return qy + ((int)(qh - panel_fonthome(font)) / 2) - 1;
+    return y;
 }
 
 /* a click Qt reported, as the mouse event XView would have had */
@@ -2539,9 +2558,9 @@ change_proc(menu, menu_item)	/*ARGSUSED*/
     item_y = dp->list_box.r_top + edit_row->string_y -
 	first_row_in_view * dp->row_height;
     font = (edit_row->font) ? edit_row->font : dp->font;
-    xv_set(dp->text_item,
+    xv_set(dp->text_item,	/* motif-on-qt: over Qt's row */
     	PANEL_ITEM_Y,
-	   item_y + ((int)(dp->row_height - panel_fonthome(font)) / 2) - 1,
+	   xvq_edit_y(dp, edit_row, font, item_y + ((int)(dp->row_height - panel_fonthome(font)) / 2) - 1),
     	PANEL_NOTIFY_PROC,	change_done,
     	PANEL_VALUE_I18N,	edit_row->STRING,
 	PANEL_TEXT_SELECT_LINE,
@@ -3244,9 +3263,9 @@ insert_done(text_item, event)
     item_y = dp->list_box.r_top + insert_row->string_y -
 	first_row_in_view * dp->row_height;
     font = (insert_row->font) ? insert_row->font : dp->font;
-    xv_set(dp->text_item,
+    xv_set(dp->text_item,	/* motif-on-qt: over Qt's row */
     	   PANEL_ITEM_Y,
-	   	item_y + ((int)(dp->row_height - panel_fonthome(font)) / 2) - 1,
+	   	xvq_edit_y(dp, insert_row, font, item_y + ((int)(dp->row_height - panel_fonthome(font)) / 2) - 1),
     	   PANEL_NOTIFY_PROC,	insert_done,
 	   PANEL_VALUE_I18N,	NULL_STRING,
 	   XV_SHOW,	TRUE,
@@ -3326,9 +3345,9 @@ insert_proc(menu, menu_item)
     item_y = dp->list_box.r_top + insert_row->string_y -
 	first_row_in_view * dp->row_height;
     font = (insert_row->font) ? insert_row->font : dp->font;
-    xv_set(dp->text_item,
+    xv_set(dp->text_item,	/* motif-on-qt: over Qt's row */
     	PANEL_ITEM_Y,
-	   item_y + ((int)(dp->row_height - panel_fonthome(font)) / 2) - 1,
+	   xvq_edit_y(dp, insert_row, font, item_y + ((int)(dp->row_height - panel_fonthome(font)) / 2) - 1),
     	PANEL_NOTIFY_PROC,	insert_done,
 	PANEL_VALUE_I18N,	NULL_STRING,
 	XV_SHOW,	TRUE,

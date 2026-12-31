@@ -153,6 +153,8 @@ void mq_list_set_colors (MqList *l, long text, long background);   /* -1: Qt's *
 void mq_list_set_items (MqList *l, const MqListItem *items, int n);
 void mq_list_set_top (MqList *l, int row);   /* scrolls row to the top */
 int mq_list_top (MqList *l);
+/* where row is drawn, in the parent's coordinates; 0 if not in view */
+int mq_list_row_rect (MqList *l, int row, int *x, int *y, int *width, int *height);
 typedef void (*MqListNotify) (MqList *l, int what, int row, void *data);
 void mq_list_set_notify (MqList *l, MqListNotify notify, void *data);
 

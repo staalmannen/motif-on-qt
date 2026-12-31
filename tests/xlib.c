@@ -9,6 +9,7 @@
  */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/Xregion.h>
 #include <X11/XKBlib.h>
 #include <dlfcn.h>
@@ -222,6 +223,26 @@ int main (void)
     }
     CHECK (XKeysymToKeycode (dpy, XK_Left) != XKeysymToKeycode (dpy, XK_Q));
     CHECK (XKeysymToKeycode (dpy, XK_Tab) == 9);
+  }
+
+  /* a window that selected PropertyChangeMask hears of its property
+   * changes, with a server time (XView reads the time from one), and
+   * XGetWindowAttributes reports the mask selected (XView adds to it) */
+  {
+    Window w = XCreateSimpleWindow (dpy, root, 0, 0, 20, 20, 0, 0, 0);
+    Atom prop = XInternAtom (dpy, "MQ_TEST_PROP", False);
+    XEvent e;
+    XChangeProperty (dpy, w, prop, XA_STRING, 8, PropModeReplace, (const unsigned char *) "x", 1);
+    CHECK (!XCheckTypedWindowEvent (dpy, w, PropertyNotify, &e));
+    XSelectInput (dpy, w, KeyPressMask | PropertyChangeMask);
+    XWindowAttributes wa;
+    CHECK (XGetWindowAttributes (dpy, w, &wa) && wa.your_event_mask == (KeyPressMask | PropertyChangeMask));
+    XChangeProperty (dpy, w, prop, XA_STRING, 8, PropModeReplace, NULL, 0);
+    CHECK (XCheckTypedWindowEvent (dpy, w, PropertyNotify, &e));
+    CHECK (e.xproperty.atom == prop && e.xproperty.state == PropertyNewValue && e.xproperty.time != CurrentTime);
+    XDeleteProperty (dpy, w, prop);
+    CHECK (XCheckTypedWindowEvent (dpy, w, PropertyNotify, &e) && e.xproperty.state == PropertyDelete);
+    XDestroyWindow (dpy, w);
   }
 
   printf ("xlib: ok\n");

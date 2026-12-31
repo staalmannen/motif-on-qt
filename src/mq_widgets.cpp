@@ -23,6 +23,7 @@
 
 QWidget *mq_window_qwidget (Window win);
 void mq_queue_xevent (const XEvent &e);
+extern "C" void mq_xwindow_child_focus_changed (QWidget *child, bool in);
 extern "C" void mq_window_child_focus (QWidget *top, bool in);
 extern bool mq_exiting;
 
@@ -93,6 +94,7 @@ protected:
   {
     Base::focusInEvent (e);
     if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (this->window (), true);
+    if (e->reason () != Qt::ActiveWindowFocusReason) mq_xwindow_child_focus_changed (this, true);
     if (!rec->quiet && e->reason () != Qt::ActiveWindowFocusReason) notify (rec, MQ_EDIT_FOCUS_IN);
   }
   void focusOutEvent (QFocusEvent *e) override
@@ -103,6 +105,8 @@ protected:
     if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (this->window (), false);
     if (!rec->quiet && e->reason () != Qt::ActiveWindowFocusReason && e->reason () != Qt::PopupFocusReason)
       notify (rec, MQ_EDIT_FOCUS_OUT);
+    if (e->reason () != Qt::ActiveWindowFocusReason && e->reason () != Qt::PopupFocusReason)
+      mq_xwindow_child_focus_changed (this, false);
   }
 };
 
@@ -395,6 +399,17 @@ int mq_line_edit_has_focus (MqLineEdit *e) { return e && e->w && e->w->hasFocus 
 
 /* ---- MqList: a Qt list view showing a toolkit's list box ---- */
 
+/* a click in a list or tree view, which take no keyboard focus, is a
+ * click in the X window around it: in X that window gets the focus, keys
+ * then go to the toolkit (XView's panel moves its keyboard focus by it);
+ * focus already inside the window stays where it is */
+static void focus_toolkit_window (QWidget *view)
+{
+  QWidget *p = view->parentWidget ();
+  QWidget *f = QApplication::focusWidget ();
+  if (p && !(f && (f == p || p->isAncestorOf (f)))) p->setFocus (Qt::MouseFocusReason);
+}
+
 struct MqList {
   QPointer<QListWidget> w;
   Window parent = None;
@@ -467,6 +482,7 @@ protected:
   void mousePressEvent (QMouseEvent *e) override
   {
     if (e->button () != Qt::LeftButton) { e->ignore (); return; }
+    focus_toolkit_window (this);
     held = true;
     last = row_at (e->position ().toPoint ());
     list_notify (rec, MQ_LIST_PRESSED | list_mods (e), last);
@@ -670,6 +686,19 @@ int mq_list_top (MqList *l)
   return i.isValid () ? i.row () : 0;
 }
 
+int mq_list_row_rect (MqList *l, int row, int *x, int *y, int *width, int *height)
+{
+  if (!l || !l->w || row < 0 || row >= l->w->count ()) return 0;
+  QListWidget *w = l->w;
+  /* laid out now, not at the next paint */
+  w->doItemsLayout ();
+  QRect r = w->visualItemRect (w->item (row));
+  if (!r.isValid () || !w->viewport ()->rect ().intersects (r)) return 0;
+  QPoint p = w->viewport ()->mapTo (w, r.topLeft ()) + w->pos ();
+  *x = p.x (); *y = p.y (); *width = r.width (); *height = r.height ();
+  return 1;
+}
+
 }  // extern "C"
 
 QWidget *mq_list_qwidget (MqList *l) { return l ? l->w.data () : nullptr; }
@@ -739,6 +768,7 @@ protected:
   void mousePressEvent (QMouseEvent *e) override
   {
     if (e->button () != Qt::LeftButton) { e->ignore (); return; }
+    focus_toolkit_window (this);
     if (QTreeWidgetItem *it = arrow_at (e->position ().toPoint ())) {
       it->setExpanded (!it->isExpanded ());   /* reported; the toolkit decides */
       return;
