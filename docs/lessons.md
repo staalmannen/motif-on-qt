@@ -397,3 +397,66 @@ Things that cost time once; check here before debugging something similar.
   draws Qt's menu frame. Qt's separator is too faint for a text field's
   underline (`olgx_draw_text_ledge`): that one is a line in Qt's dark
   colour.
+
+## Keycodes and Qt widgets for other toolkits
+
+- X's KeyCode is 8 bits, and toolkits keep tables that size (FLTK's
+  256-bit key vector, indexed by the event's keycode). Events once carried
+  whole keysyms as keycodes: FLTK wrote far outside its vector, and read
+  Tab back from XKeycodeToKeysym ((KeyCode) 0xff09) as a tab character
+  (arrow keys as letters). Keycodes are now 8 bits from a table
+  (mq_keysym_keycode); rare keysyms share a few round-robin codes, so the
+  lookups (XLookupString ...) take an event's exact keysym from a short
+  list kept by time and code (mq_event_keysym).
+- A Qt widget inside a toolkit's X window (mq_widgets.h) takes Qt's focus
+  from the top-level window: that must not reach the toolkit as a
+  FocusOut, nor the focus coming back as a FocusIn (MqXWindow's
+  child_focus_). Keys it ignores (Tab, Return, Escape) go on to the X
+  window as key presses through Qt's normal propagation.
+
+- XForms draws some objects into a pixmap and copies it to the window
+  (double buffering): during FL_DRAW `obj->form->window` is that pixmap,
+  a different id for every object. A Qt child widget must be parented on
+  `fl_get_real_object_window (obj)`, the form's real window.
+- Qt's text editors insert a tab, and QLineEdit's Return handling works,
+  only from the key event's text: scripted keys (mq_script.cpp) must carry
+  "\t", "\r" and ESC as a keyboard does, or Tab in a QPlainTextEdit
+  silently moves on.
+- Widgets destroyed by the at-exit handler run after Qt's own statics are
+  gone: QPlainTextEdit's focus-out handling then crashes in text layout.
+  mq_widgets.cpp's fields skip it once `mq_exiting` is set.
+- XView frames set WM_HINTS input False and WM_PROTOCOLS (as a property,
+  not with XSetWMProtocols) with WM_TAKE_FOCUS: they move the keyboard
+  focus to a panel themselves, but only when a window manager sends
+  WM_TAKE_FOCUS. Without it XView text items could not be typed into at
+  all. Our Xlib sends it when the top-level window is activated, and on
+  the offscreen platform (no window manager) activates mapped top-level
+  windows as a window manager would.
+- XView text items: keep Qt's notifications out of Qt's event handling
+  (a notifier itimer picks them up); xv_set from inside XPending re-enters
+  XView.
+
+- XtSetValues of an Athena widget's width/height must reach `core` before
+  the class's set_values runs, and go to the parent's geometry manager
+  after: Athena's Form lays children out from their core sizes when it is
+  realized (xmessage sizes its text that way). They used to reach only our
+  resource table.
+- A child of a widget that is not a composite (Athena's Text creates its
+  scroll bars so, realizing and mapping them itself) still lives inside
+  its parent's window: give its Qt widget the parent's, or it maps as a
+  top-level window.
+- A QPlainTextEdit sends textChanged for a document margin or font change:
+  a mirror must not take the editor's text back before it was ever given
+  the toolkit's.
+- `/etc/X11/app-defaults` on the test machine is read (Xmessage there sets
+  `scrollVertical: Always`): check it before calling a scroll bar a bug.
+- A Qt face that covers its widget must not be opaque: Qt skips painting
+  a widget under opaque children, and the paint is where Xaw's changes are
+  synced (List: transparent viewport). Then every setter in the sync must
+  run only on a change, or the face repaints the widget forever
+  (QAbstractScrollArea does not keep contents margins: setting them each
+  time looped; isVisible() is false while an ancestor is hidden, so test
+  isHidden()).
+- Xaw's Viewport puts its child's window in its clip window with
+  XReparentWindow; ours moves the Qt widget (before, the child stayed a
+  sibling under the clip window, hidden).

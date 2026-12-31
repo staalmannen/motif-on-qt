@@ -285,6 +285,12 @@ void mq_wake_connection ();
 void mq_connection_idle (bool idle);
 void mq_dispatch_handlers (Widget w, XEvent *xe, bool *consumed);
 void mq_run_translations (Widget w, XEvent *xe);
+/* the actions the widget's translations run for this event (false: none match) */
+bool mq_translation_actions (Widget w, XEvent *xe, QList<QByteArray> *names);
+struct MqLineEdit;
+QWidget *mq_line_edit_qwidget (MqLineEdit *e);
+typedef struct MqList MqList;
+QWidget *mq_list_qwidget (MqList *l);
 XEvent *mq_current_event ();                   /* event that triggered the running callback */
 struct MqEventScope { XEvent *prev; MqEventScope (XEvent *e); ~MqEventScope (); };
 
@@ -347,6 +353,11 @@ QByteArray mq_default_font_name ();
  * event applied (Control) (xlib.cpp) */
 uint mq_keysym_ucs (KeySym k);
 uint mq_keysym_text (KeySym k, unsigned state);
+/* 8-bit keycodes for keysyms (xlib.cpp); an event's exact keysym */
+unsigned mq_keysym_keycode (KeySym k);
+KeySym mq_keycode_keysym (unsigned code);
+unsigned mq_key_event_code (KeySym k, Time time);
+KeySym mq_event_keysym (const XKeyEvent *e);
 /* input methods for program widgets (xim.cpp) */
 class QInputMethodEvent;
 bool mq_im_query (QWidget *qw, Qt::InputMethodQuery q, QVariant *out);

@@ -179,6 +179,26 @@ int main (void)
     XDestroyWindow (dpy, top);
   }
 
+  /* XReparentWindow moves a window under another (Xaw's Viewport puts its
+   * child in its clip window) at the place given */
+  {
+    Window top = XCreateSimpleWindow (dpy, DefaultRootWindow (dpy), 10, 10, 200, 100, 0, 0, 0xffffff);
+    Window a = XCreateSimpleWindow (dpy, top, 10, 10, 50, 50, 0, 0, 0xffffff);
+    Window b = XCreateSimpleWindow (dpy, top, 100, 20, 50, 50, 0, 0, 0xffffff);
+    Window kid = XCreateSimpleWindow (dpy, a, 0, 0, 10, 10, 0, 0, 0xffffff);
+    XMapWindow (dpy, kid);
+    XMapWindow (dpy, a);
+    XMapWindow (dpy, b);
+    XMapWindow (dpy, top);
+    XReparentWindow (dpy, kid, b, 5, 5);
+    XSync (dpy, False);
+    int tx = -1, ty = -1;
+    Window child;
+    XTranslateCoordinates (dpy, kid, top, 0, 0, &tx, &ty, &child);
+    CHECK (tx == 105 && ty == 25);
+    XDestroyWindow (dpy, top);
+  }
+
   /* XKB: detectable auto-repeat (xfe), versions, keycode to keysym */
   Bool supported = False;
   int major = XkbMajorVersion, minor = XkbMinorVersion;
@@ -189,6 +209,20 @@ int main (void)
   CHECK (XkbGetDetectableAutoRepeat (dpy, NULL));
   CHECK (XkbKeycodeToKeysym (dpy, XKeysymToKeycode (dpy, XK_a), 0, 0) == XK_a);
   XkbSetDetectableAutoRepeat (dpy, False, NULL);
+
+  /* keycodes are 8 bits, and every key's comes back as its keysym (FLTK
+   * keeps a 256-bit key vector, and reads XKeycodeToKeysym (keycode, 0)) */
+  {
+    KeySym keys[] = { XK_Tab, XK_Return, XK_Escape, XK_BackSpace, XK_Left, XK_Up, XK_Delete, XK_F1, XK_Shift_L,
+                      XK_KP_1, XK_F20, 0x010003b1 /* alpha */, XK_q, XK_udiaeresis };
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+      KeyCode kc = XKeysymToKeycode (dpy, keys[i]);
+      CHECK (kc >= 8);
+      CHECK (XKeycodeToKeysym (dpy, kc, 0) == keys[i]);
+    }
+    CHECK (XKeysymToKeycode (dpy, XK_Left) != XKeysymToKeycode (dpy, XK_Q));
+    CHECK (XKeysymToKeycode (dpy, XK_Tab) == 9);
+  }
 
   printf ("xlib: ok\n");
   return 0;

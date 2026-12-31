@@ -110,6 +110,23 @@ the menu of "Options" is open, "Green" is set):
 A program's own subclass that draws itself keeps its drawing. Tooltips
 (`XtNtip`) are Qt tooltips.
 
+Text and AsciiText are Qt plain text edits, in the Text widget's own X
+font: Qt's editing, selection, clipboard, undo and input methods. Xaw
+keeps its source, insertion point and selection, which the program reads
+and sets as before: typing goes back by `XawTextReplace` (read-only texts
+refuse it, the source's callbacks run), and the program's own changes
+show. Keys the widget's translations bind to anything but plain editing
+(a program's `<Key>Return: doit()`, Athena's Ctrl and Meta bindings such
+as Ctrl+A for the start of the line) still run in Xt. Scroll bars appear
+where the program asked for them.
+
+List is a Qt list view with its items on Xaw's own grid (the same columns,
+column-major with `verticalList`, Xaw's cell size and the list's X font),
+so it keeps the size Xaw computes and a Viewport scrolls it as before.
+Xaw keeps the items and the highlighted one: a click on a row runs the
+widget's translations at that item (`Set()`, `Notify()`, a program's own
+actions), and `XawListChange` and `XawListHighlight` show.
+
 ## XForms
 
 The genuine XForms 1.2.4 library is built in, unmodified (`src/xforms/`),
@@ -138,6 +155,13 @@ windows, tooltips and dialogs where Qt's take their place (the file
 selector keeps its own when a program attaches it to a form or adds
 buttons of its own, the choice box when it has more than three
 choices); the genuine sources stay as they are.
+Its input fields are Qt line edits and text edits, and its browsers Qt
+list views: XForms keeps the lines, their selection and the top line;
+the list shows the lines as XForms formats them (bold, italic, fixed,
+sizes, colours, centred, underlined, separators, lines that cannot be
+selected greyed) with Qt's scroll bars, and a click selects by XForms'
+own rules for hold, select, multi and deselectable browsers, with its
+callbacks, double-click callback and scroll callbacks.
 
 XForms' form designer, fdesign, comes along (installed in motif-on-qt's
 libdir, and on PATH under `motif-on-qt-env`): builds that run
@@ -161,6 +185,19 @@ before), in Qt's window colour; its menus as Qt's menus (frame, items, highlight
 sub-menu arrows, pushpins as tool buttons), and text field scroll buttons,
 drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
 whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
+Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
+XView keeps the value, keyboard focus and notify procs (Return and Tab
+still go to it), and a `PANEL_ALL` notify proc can still refuse a character.
+Notices that wait for an answer (`notice_prompt`, screen-locking and
+`NOTICE_BLOCK_THREAD` notices) are Qt message boxes: the notice's lines
+and buttons, the default button on Return, the button's value returned,
+`NOTICE_STATUS` set and the event proc called as XView does. Notices that
+do not block stay XView's own windows (the program may take them down).
+Its file chooser (`FILE_CHOOSER`, which `textedit`'s Open, Save and
+Include use) is Qt's file dialog: XView's own checks (read and write
+permission, overwrite confirmation) and the program's notify proc still
+run, a notify proc refusing the file shows the dialog again, and
+`FILE_CHOOSER_DIRECTORY` follows the chosen folder.
 XView's `pin_menu` example's menu, with its pushpin:
 ![](docs/screenshots/xview-menu-qt.png)
 Here are XView's own `choices` example and its `textedit` client: real

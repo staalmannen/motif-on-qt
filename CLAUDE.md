@@ -28,7 +28,10 @@ quit"` (see docs/testing.md).
   `config.h` are ours; Vendor.c is built with its VendorShell renamed);
   `src/xpm.cpp` the Xpm API; `src/xim.cpp` input methods (XIM, XmIm);
   `src/xaw_qt.cpp` Qt style faces for Athena's buttons, labels, scroll bars
-  and menus (behaviour stays libXaw's)
+  and menus (behaviour stays libXaw's), and Text as a Qt plain text edit
+  (mq_widgets.h; the source stays the model, keys bound to other actions
+  go to Xt: `mq_translation_actions`), List as a Qt list view on Xaw's
+  grid (clicks go to its translations as button events at the item)
 - `src/xforms/` the genuine XForms 1.2.4 library (LGPL), unmodified, on our
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
   there); `src/fdesign/` its form designer (installed in our libdir's bin/);
@@ -36,7 +39,9 @@ quit"` (see docs/testing.md).
   `src/xforms_qt/` whole-file replacements of XForms sources (copies,
   changes marked "motif-on-qt:", the genuine file is then left out of the
   build) giving it Qt's popups, tooltips, goodies, file dialog, palette and
-  object faces (buttons, fields, choices, sliders, scroll bars ...; xfq.h)
+  object faces (buttons, fields, choices, sliders, scroll bars ...; xfq.h);
+  inputs are Qt line edits and plain text edits, browsers Qt list views
+  (tbox.c; mq_widgets.h)
 - `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
   pixrect headers, BDF fonts, clients), unmodified but for
   `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,
@@ -45,7 +50,16 @@ quit"` (see docs/testing.md).
   of its notifier (it replaces read/select/fcntl); `src/xfont_bdf.cpp`
   bitmap fonts for the OPEN LOOK glyph font; `src/xview_qt/` whole-file
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
-  "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h)
+  "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
+  `libxview/panel/p_txt.c` text items as Qt line edits;
+  `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
+  message boxes, `libxview/file_chooser/file_chsr.c` the file chooser as
+  Qt's file dialog (mq_dialogs.h)
+- `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
+  `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
+  FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
+  plain text edit or list view inside an X window, reporting back as
+  ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
 ## Conventions

@@ -27,6 +27,14 @@
 #include <X11/Xaw/SmeLineP.h>
 #include <X11/Xaw/GripP.h>
 #include <X11/Xaw/Paned.h>
+#include <X11/Xaw/TextP.h>
+#include <X11/Xaw/TextSrc.h>
+#include <X11/Xaw/ListP.h>
+#include <mq_widgets.h>
+#include <QHash>
+#include <QKeyEvent>
+#include <QPlainTextEdit>
+#include <QListWidget>
 
 #include <QStyle>
 #include <QStyleOptionButton>
@@ -53,9 +61,18 @@
 #pragma weak smeBSBClassRec
 #pragma weak smeLineClassRec
 #pragma weak gripClassRec
+#pragma weak textClassRec
+#pragma weak listClassRec
+#pragma weak XawTextReplace
+#pragma weak XawTextSetInsertionPoint
+#pragma weak XawTextSetSelection
+#pragma weak XawTextUnsetSelection
+#pragma weak XawTextSourceRead
+#pragma weak XawTextSourceScan
+#pragma weak XawFmtWide
 
 namespace {
-enum Face { NONE, LABEL, COMMAND, TOGGLE, MENU_BUTTON, REPEATER, SCROLLBAR, SIMPLE_MENU, SME, SME_LINE, GRIP };
+enum Face { NONE, LABEL, COMMAND, TOGGLE, MENU_BUTTON, REPEATER, SCROLLBAR, SIMPLE_MENU, SME, SME_LINE, GRIP, TEXT, LIST };
 
 /* the nearest Athena class this widget's class is, if its class still draws
  * the way that class does (a subclass with its own expose keeps it) */
@@ -70,6 +87,8 @@ Face face_of (Widget w)
     { &scrollbarClassRec ? (WidgetClass) &scrollbarClassRec : nullptr, SCROLLBAR },
     { &simpleMenuClassRec ? (WidgetClass) &simpleMenuClassRec : nullptr, SIMPLE_MENU },
     { &gripClassRec ? (WidgetClass) &gripClassRec : nullptr, GRIP },
+    { &textClassRec ? (WidgetClass) &textClassRec : nullptr, TEXT },
+    { &listClassRec ? (WidgetClass) &listClassRec : nullptr, LIST },
   };
   for (WidgetClass c = w->core.widget_class; c; c = c->core_class.superclass)
     for (const auto &k : known)
@@ -321,6 +340,342 @@ void sync_menu (Widget w, QWidget *canvas)
   }
 }
 
+/* ----------------------------------------------------------------------
+ * Text (and AsciiText): a Qt plain text edit over the widget. Xaw keeps
+ * its source, insertion point and selection, which programs read and set:
+ * what is typed goes back by XawTextReplace (edit modes and the source's
+ * callbacks as for Xaw's own typing), Qt's cursor and selection become
+ * Xaw's, and whatever changes Xaw's text (the program, an Xaw action)
+ * shows in Qt the next time the widget paints. A key the widget's
+ * translations bind to anything but plain editing (a program's
+ * "<Key>Return: doit()", Athena's Ctrl/Meta bindings) runs in Xt as
+ * before.
+ * ---------------------------------------------------------------------- */
+struct TextFace {
+  MqLineEdit *e = nullptr;
+  QString shown;              /* the text Qt shows: Xaw's when last synced */
+  long cursor = -1, anchor = -1;
+  bool pulling = false;
+  bool synced = false;        /* Qt has been given Xaw's text */
+};
+QHash<Widget, TextFace *> &text_faces = *new QHash<Widget, TextFace *>;
+
+QString text_of (Widget w)
+{
+  Widget src = ((TextWidget) w)->text.source;
+  if (!src) return QString ();
+  XawTextPosition end = XawTextSourceScan (src, 0, XawstAll, XawsdRight, 1, True), pos = 0;
+  QString s;
+  while (pos < end) {
+    XawTextBlock b;
+    XawTextPosition next = XawTextSourceRead (src, pos, &b, (int) (end - pos));
+    if (b.length <= 0 || next <= pos) break;
+    if (&XawFmtWide && b.format == XawFmtWide) s += QString::fromWCharArray ((const wchar_t *) b.ptr, b.length);
+    else s += QString::fromLatin1 (b.ptr, b.length);
+    pos = next;
+  }
+  return s;
+}
+
+/* Qt's change: the part between the common start and end, replaced in Xaw */
+void text_pull (Widget w, TextFace *t)
+{
+  TextWidget tw = (TextWidget) w;
+  char *q = mq_line_edit_text (t->e);
+  QString now = QString::fromUtf8 (q);
+  free (q);
+  t->pulling = true;
+  if (now != t->shown) {
+    const QString &was = t->shown;
+    int n = was.size (), m = now.size (), p = 0, e = 0;
+    while (p < n && p < m && was[p] == now[p]) p++;
+    while (e < n - p && e < m - p && was[n - 1 - e] == now[m - 1 - e]) e++;
+    QString ins = now.mid (p, m - p - e);
+    XawTextBlock b;
+    QByteArray bytes;
+    std::wstring wide;
+    b.firstPos = 0;
+    Widget src = tw->text.source;
+    XawTextEditType et = XawtextEdit;
+    XtVaGetValues (src, XtNeditType, &et, NULL);
+    bool is_wide = false;
+    {
+      /* a wide source (international) reads back wide blocks */
+      XawTextBlock probe;
+      XawTextSourceRead (src, 0, &probe, 1);
+      is_wide = &XawFmtWide && probe.format == XawFmtWide;
+    }
+    if (is_wide) {
+      wide = ins.toStdWString ();
+      b.ptr = (char *) wide.data ();
+      b.length = (int) wide.size ();
+      b.format = XawFmtWide;
+    } else {
+      bytes = ins.toLatin1 ();
+      b.ptr = bytes.data ();
+      b.length = bytes.size ();
+      b.format = XawFmt8Bit;
+    }
+    int r = XawTextReplace (w, p, n - e, &b);
+    if (r == XawEditDone) t->shown = text_of (w);
+    else t->shown = QString ();   /* refused (read-only): Xaw's text goes back */
+    (void) et;
+  }
+  if (t->shown == now) {
+    int c, a;
+    mq_line_edit_selection (t->e, &c, &a);
+    t->cursor = c; t->anchor = a;
+    if (c != tw->text.insertPos) XawTextSetInsertionPoint (w, c);
+    if (a != c) XawTextSetSelection (w, qMin (a, c), qMax (a, c));
+    else if (tw->text.s.left != tw->text.s.right) XawTextUnsetSelection (w);
+  }
+  t->pulling = false;
+}
+
+void text_notify (MqLineEdit *, int what, void *data)
+{
+  Widget w = (Widget) data;
+  TextFace *t = text_faces.value (w);
+  if (!t || !t->synced || R (w)->destroying) return;
+  if (what == MQ_EDIT_CHANGED || what == MQ_EDIT_CURSOR) text_pull (w, t);
+}
+
+/* keys: Qt types and moves; anything else the translations bind runs in Xt */
+class TextKeys : public QObject
+{
+public:
+  Widget w;
+  TextKeys (Widget widget, QObject *parent) : QObject (parent), w (widget) {}
+protected:
+  bool eventFilter (QObject *, QEvent *e) override
+  {
+    if (e->type () != MQ_QKeyPress && e->type () != MQ_QKeyRelease) return false;
+    if (R (w)->destroying) return false;
+    auto *ke = static_cast<QKeyEvent *> (e);
+    XEvent xe;
+    if (!mq_qt_to_xevent (w, e, &xe)) return false;
+    static const char *qt_does[] = {
+      "insert-char", "newline", "delete-previous-character", "delete-next-character",
+      "forward-character", "backward-character", "next-line", "previous-line",
+      "beginning-of-line", "end-of-line", "next-page", "previous-page",
+      "beginning-of-file", "end-of-file", "forward-word", "backward-word",
+      "delete-previous-word", "delete-next-word", "focus-in", "focus-out",
+    };
+    QList<QByteArray> names;
+    bool matched = mq_translation_actions (w, &xe, &names);
+    bool qt = matched && !(ke->modifiers () & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    for (const QByteArray &n : names) {
+      bool known = false;
+      for (const char *k : qt_does) if (n == k) known = true;
+      if (!known) qt = false;
+    }
+    if (qt) return false;
+    if (e->type () == MQ_QKeyRelease) return true;
+    if (!matched) return true;   /* Xaw does nothing with it either */
+    MqEventScope scope (&xe);
+    bool consumed = false;
+    mq_dispatch_handlers (w, &xe, &consumed);
+    if (!consumed && !R (w)->destroying) mq_run_translations (w, &xe);
+    if (!R (w)->destroying) if (QWidget *qw = mq_qw (w)) qw->update ();
+    return true;
+  }
+};
+
+void text_forget (Widget w, XtPointer, XtPointer)
+{
+  TextFace *t = text_faces.take (w);
+  if (!t) return;
+  mq_line_edit_destroy (t->e);
+  delete t;
+}
+
+void sync_text (Widget w, QWidget *qw)
+{
+  TextWidget tw = (TextWidget) w;
+  TextFace *t = text_faces.value (w);
+  Window win = XtWindow (w);
+  if (t && mq_line_edit_parent (t->e) != win) { text_forget (w, nullptr, nullptr); t = nullptr; }
+  if (!t) {
+    if (!win) return;
+    MqLineEdit *e = mq_text_edit_new (XtDisplay (w), win);
+    if (!e) return;
+    t = new TextFace;
+    t->e = e;
+    text_faces.insert (w, t);
+    mq_line_edit_set_notify (e, text_notify, w);
+    XtAddCallback (w, XtNdestroyCallback, text_forget, nullptr);
+    if (QWidget *ew = mq_line_edit_qwidget (e)) {
+      ew->installEventFilter (new TextKeys (w, ew));
+      /* XtSetKeyboardFocus and clicks focus the widget: the editor takes it */
+      if (qw) qw->setFocusProxy (ew);
+    }
+    t->shown = QString (QChar (1));   /* differs from any text: set below */
+  }
+  if (t->pulling) return;
+  int flags = MQ_EDIT_REPORT_CURSOR | MQ_EDIT_TABS;
+  XawTextEditType et = XawtextEdit;
+  if (tw->text.source) XtVaGetValues (tw->text.source, XtNeditType, &et, NULL);
+  if (et == XawtextRead) flags |= MQ_EDIT_READONLY;
+  if (tw->text.wrap != XawtextWrapNever) flags |= MQ_EDIT_WRAP;
+  /* Athena's scroll bars only where the program asked for them */
+  if (tw->text.scroll_vert == XawtextScrollNever) flags |= MQ_EDIT_NO_VSCROLL;
+  if (tw->text.scroll_horiz == XawtextScrollNever) flags |= MQ_EDIT_NO_HSCROLL;
+  if (!XtIsSensitive (w)) flags |= MQ_EDIT_DISABLED;
+  XFontStruct *fs = nullptr;
+  if (tw->text.sink) {
+    Arg a[1];
+    XtSetArg (a[0], XtNfont, &fs);
+    XtGetValues (tw->text.sink, a, 1);
+  }
+  mq_line_edit_set_flags (t->e, flags);
+  /* the text's own X font, as Qt's: programs size the widget from it */
+  if (fs && fs->fid)
+    if (QWidget *ew = mq_line_edit_qwidget (t->e)) {
+      QFont f = mq_font_for (fs->fid);
+      if (ew->font () != f) ew->setFont (f);
+      /* and about Athena's margins (Qt's document margin is wider) */
+      if (auto *pe = qobject_cast<QPlainTextEdit *> (ew))
+        if (pe->document ()->documentMargin () != 1) pe->document ()->setDocumentMargin (1);
+    }
+  mq_line_edit_set_geometry (t->e, 0, 0, w->core.width, w->core.height);
+  QString s = text_of (w);
+  if (s != t->shown) {
+    t->shown = s;
+    mq_line_edit_set_text (t->e, s.toUtf8 ().constData ());
+    t->cursor = t->anchor = -2;
+  }
+  t->synced = true;
+  long c = tw->text.insertPos, a = c;
+  if (tw->text.s.left < tw->text.s.right) {
+    if (c == tw->text.s.left) a = tw->text.s.right;
+    else { c = tw->text.s.right; a = tw->text.s.left; }
+  }
+  if (c != t->cursor || a != t->anchor) {
+    t->cursor = c; t->anchor = a;
+    mq_line_edit_set_selection (t->e, (int) c, (int) a);
+  }
+  mq_line_edit_set_visible (t->e, 1);
+}
+
+/* ----------------------------------------------------------------------
+ * List: a Qt list view over the widget, its items on Xaw's own grid (the
+ * same columns, column-major when verticalList, Xaw's cell size and the
+ * list's X font), so the widget keeps the size Xaw computes and a
+ * Viewport scrolls it as before. Xaw keeps the items and the highlighted
+ * one; a click on a row is sent to the widget's translations as a button
+ * event at that item, so Set(), Notify(), Unset() and a program's own
+ * actions run as on Xaw's drawing.
+ * ---------------------------------------------------------------------- */
+QHash<Widget, MqList *> &list_faces = *new QHash<Widget, MqList *>;
+
+void list_forget (Widget w, XtPointer, XtPointer)
+{
+  if (MqList *l = list_faces.take (w)) mq_list_destroy (l);
+}
+
+void list_notify (MqList *, int what, int row, void *data)
+{
+  Widget w = (Widget) data;
+  if (!list_faces.contains (w) || R (w)->destroying || !XtIsRealized (w)) return;
+  ListWidget lw = (ListWidget) w;
+  int kind = what & MQ_LIST_WHAT_MASK;
+  if (kind != MQ_LIST_PRESSED && kind != MQ_LIST_DRAGGED && kind != MQ_LIST_RELEASED) return;
+  /* the middle of the item's cell, as Xaw lays it out (no row: below them) */
+  int item = row >= 0 && row < lw->list.nitems ? row : lw->list.nitems;
+  int nrows = qMax (1, lw->list.nrows), ncols = qMax (1, lw->list.ncols);
+  int col = lw->list.vertical_cols ? item / nrows : item % ncols;
+  int r = lw->list.vertical_cols ? item % nrows : item / ncols;
+  int x = lw->list.internal_width + col * lw->list.col_width + lw->list.col_width / 2;
+  int y = lw->list.internal_height + r * lw->list.row_height + lw->list.row_height / 2;
+  if (row < 0) y = w->core.height + 1000;
+  XEvent xe;
+  memset (&xe, 0, sizeof xe);
+  Display *dpy = XtDisplay (w);
+  static Time last;
+  Time t = XtLastTimestampProcessed (dpy);
+  if (t <= last) t = last + 1;
+  last = t;
+  unsigned mods = (what & MQ_LIST_SHIFT ? ShiftMask : 0) | (what & MQ_LIST_CTRL ? ControlMask : 0);
+  Window root = RootWindowOfScreen (XtScreen (w)), child;
+  int rx = x, ry = y;
+  XTranslateCoordinates (dpy, XtWindow (w), root, x, y, &rx, &ry, &child);
+  if (kind == MQ_LIST_DRAGGED) {
+    XMotionEvent &m = xe.xmotion;
+    m.type = MotionNotify; m.display = dpy; m.window = XtWindow (w); m.root = root;
+    m.time = t; m.x = x; m.y = y; m.x_root = rx; m.y_root = ry; m.state = mods | Button1Mask; m.same_screen = True;
+  } else {
+    XButtonEvent &b = xe.xbutton;
+    b.type = kind == MQ_LIST_PRESSED ? ButtonPress : ButtonRelease;
+    b.display = dpy; b.window = XtWindow (w); b.root = root;
+    b.time = t; b.x = x; b.y = y; b.x_root = rx; b.y_root = ry;
+    b.state = mods | (kind == MQ_LIST_RELEASED ? Button1Mask : 0);
+    b.button = Button1; b.same_screen = True;
+  }
+  MqEventScope scope (&xe);
+  bool consumed = false;
+  mq_dispatch_handlers (w, &xe, &consumed);
+  if (!consumed && !R (w)->destroying) mq_run_translations (w, &xe);
+  if (!R (w)->destroying) if (QWidget *qw = mq_qw (w)) qw->update ();
+}
+
+void sync_list (Widget w, QWidget *)
+{
+  ListWidget lw = (ListWidget) w;
+  MqList *l = list_faces.value (w);
+  Window win = XtWindow (w);
+  if (l && mq_list_parent (l) != win) { list_forget (w, nullptr, nullptr); l = nullptr; }
+  if (!l) {
+    if (!win) return;
+    l = mq_list_new (XtDisplay (w), win);
+    if (!l) return;
+    list_faces.insert (w, l);
+    mq_list_set_notify (l, list_notify, w);
+    mq_list_set_name (l, XtName (w));
+    XtAddCallback (w, XtNdestroyCallback, list_forget, nullptr);
+  }
+  if (auto *lv = qobject_cast<QListWidget *> (mq_list_qwidget (l))) {
+    /* each only when it changes: setting any of these repaints */
+    if (lv->frameShape () != QFrame::NoFrame) {
+      lv->setFrameShape (QFrame::NoFrame);
+      lv->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+      lv->setVerticalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+      lv->setWrapping (true);
+      lv->setResizeMode (QListView::Adjust);
+      lv->setUniformItemSizes (true);
+      /* not opaque: Qt then still paints the widget under it, which is
+       * where Xaw's changes (XawListHighlight, XawListChange, Set()) are
+       * synced */
+      lv->setAutoFillBackground (false);
+      lv->viewport ()->setAutoFillBackground (false);
+    }
+    QListView::Flow flow = lw->list.vertical_cols ? QListView::TopToBottom : QListView::LeftToRight;
+    if (lv->flow () != flow) lv->setFlow (flow);
+    QSize cell (qMax (1, lw->list.col_width), qMax (1, lw->list.row_height));
+    if (lv->gridSize () != cell) lv->setGridSize (cell);
+    if (lw->list.font && lw->list.font->fid) {
+      QFont f = mq_font_for (lw->list.font->fid);
+      if (lv->font () != f) lv->setFont (f);
+    }
+    QPalette pal = palette_for (w, lv, lw->list.foreground, w->core.background_pixel);
+    if (lv->palette () != pal) lv->setPalette (pal);
+  }
+  int n = qMax (0, lw->list.nitems);
+  QVector<MqListItem> items (n);
+  QVector<QByteArray> texts (n);
+  for (int i = 0; i < n; i++) {
+    texts[i] = lw->list.list && lw->list.list[i] ? mq_mb_decode (lw->list.list[i]).toUtf8 () : QByteArray ();
+    items[i].text = texts[i].constData ();
+    items[i].flags = i == lw->list.highlight ? MQ_ITEM_SELECTED : 0;
+    items[i].color = -1;
+  }
+  mq_list_set_enabled (l, XtIsSensitive (w));
+  /* Xaw's margins round the grid (a scroll area does not keep contents margins) */
+  int iw = lw->list.internal_width, ih = lw->list.internal_height;
+  mq_list_set_geometry (l, iw, ih, w->core.width - iw, w->core.height - ih);
+  mq_list_set_items (l, n ? items.data () : nullptr, n);
+  mq_list_set_visible (l, 1);
+}
+
 } /* namespace */
 
 bool mq_xaw_qt_face (Widget w)
@@ -333,6 +688,8 @@ void mq_xaw_sync (Widget w, QWidget *qw)
 {
   Face face = face_of (w);
   if (face == NONE || !qw) return;
+  if (face == TEXT) { sync_text (w, qw); return; }
+  if (face == LIST) { sync_list (w, qw); return; }
   if (face == SIMPLE_MENU) {
     QWidget *old = face_child (qw);
     if (old) { old->hide (); old->deleteLater (); }

@@ -141,9 +141,9 @@ bool mq_qt_to_xevent_win (Window win, QWidget *qw, QEvent *e, XEvent *xe)
     auto *ke = static_cast<QKeyEvent *> (e);
     if (e->type () == MQ_QKeyRelease && ke->isAutoRepeat () && mq_detectable_autorepeat) return false;
     xe->xkey.type = e->type () == MQ_QKeyPress ? KeyPress : KeyRelease;
-    xe->xkey.keycode = (unsigned int) qt_keysym (ke);   /* this "server" uses keysyms as keycodes */
     xe->xkey.state = qt_state (ke->modifiers (), Qt::NoButton);
     xe->xkey.time = ke->timestamp ();
+    xe->xkey.keycode = mq_key_event_code (qt_keysym (ke), xe->xkey.time);
     xe->xkey.root = DefaultRootWindow (mq_display);
     xe->xkey.same_screen = True;
     QPoint g = QCursor::pos ();
@@ -447,7 +447,7 @@ static bool rule_matches (const TransRule &r, XEvent *xe)
   case KeyPress:
   case KeyRelease: {
     if (!r.any_detail) {
-      KeySym k = xe->xkey.keycode;
+      KeySym k = mq_event_keysym (&xe->xkey);
       if (k != r.detail && (k < 0x100 && r.detail < 0x100 ? tolower ((int) k) != tolower ((int) r.detail) : true)) return false;
     }
     return mods_match (r, xe->xkey.state);
@@ -475,6 +475,17 @@ static void call_action (Widget w, const ActionCall &a, XEvent *xe)
   if (!proc) proc = action_table ().value (a.name);
   if (proc) proc (w, xe, params.data (), &n);
   else mq_builtin_action (w, a.name, xe, params.data (), &n);
+}
+
+bool mq_translation_actions (Widget w, XEvent *xe, QList<QByteArray> *names)
+{
+  if (!R (w)->translations) return false;
+  for (const TransRule &r : R (w)->translations->rules)
+    if (rule_matches (r, xe)) {
+      for (const ActionCall &a : r.actions) names->append (a.name);
+      return true;
+    }
+  return false;
 }
 
 void mq_run_translations (Widget w, XEvent *xe)
