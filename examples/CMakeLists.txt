@@ -84,6 +84,10 @@ motif_program (xformsqt_test ${CMAKE_SOURCE_DIR}/tests/xformsqt.c)
 target_link_libraries (xformsqt_test PRIVATE forms)
 set_tests_properties (xformsqt_test PROPERTIES TIMEOUT 30 ENVIRONMENT
   "QT_QPA_PLATFORM=offscreen;MOTIFQT_SCRIPT=wait 500\\;dialog Yes\\;wait 300\\;popup Gamma\\;wait 300\\;popup Beta/Two\\;wait 300\\;popup Alpha\\;wait 300\\;popup Second\\;wait 300\\;dialog Ada\\;wait 300\\;dialog Two\\;wait 300\\;file /etc/hosts")
+# XForms' input objects as Qt line edits (src/xforms_qt/input.c)
+motif_program (xformsinput_test ${CMAKE_SOURCE_DIR}/tests/xformsinput.c)
+target_link_libraries (xformsinput_test PRIVATE forms)
+set_tests_properties (xformsinput_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 # a scripted click on Quit must end them through their own callbacks
 # (notify_stop, fl_finish): the auto-quit comes after the test's timeout
 foreach (t xforms_hello)

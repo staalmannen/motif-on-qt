@@ -46,6 +46,7 @@
 
 /* motif-on-qt: Qt's text fields (xfq.h) */
 #include "xfq.h"
+#include <mq_widgets.h>
 
 
 enum {
@@ -101,6 +102,278 @@ static int Input_Mode = FL_NORMAL_INPUT_MODE;
 
 /***************************************
  ***************************************/
+
+/* motif-on-qt: single-line input fields in Qt's look (a down box) are Qt
+ * line edits (mq_widgets.h) over the object. XForms keeps the object, its
+ * string, cursor, focus and return policy; what is typed comes back from
+ * a zero timeout as an FL_OTHER event (XFQ_EDIT_KEY) that handle_input
+ * turns into FL_RETURN_CHANGED as its own typing would. */
+#define XFQ_EDIT_KEY 0x7f51ed17
+
+typedef struct XfqEdit {
+    FL_OBJECT      * obj;
+    MqLineEdit     * e;
+    char           * text;      /* the string last given to, or taken from, Qt */
+    int              pos,
+                     anchor;
+    int              pending;   /* notifications not yet handled (1 << what) */
+    struct XfqEdit * next;
+} XfqEdit;
+
+static XfqEdit *xfq_edits;
+static int xfq_flush_set,
+           xfq_watch_set;
+
+static XfqEdit *
+xfq_find( FL_OBJECT * obj )
+{
+    XfqEdit *d;
+
+    for ( d = xfq_edits; d; d = d->next )
+        if ( d->obj == obj )
+            return d;
+    return NULL;
+}
+
+static void
+xfq_forget( FL_OBJECT * obj )
+{
+    XfqEdit **p;
+
+    for ( p = &xfq_edits; *p; p = &( *p )->next )
+        if ( ( *p )->obj == obj )
+        {
+            XfqEdit *d = *p;
+
+            *p = d->next;
+            mq_line_edit_destroy( d->e );
+            free( d->text );
+            free( d );
+            return;
+        }
+}
+
+static int
+xfq_qt_input( FL_OBJECT * obj )
+{
+    return    (    obj->type == FL_NORMAL_INPUT || obj->type == FL_FLOAT_INPUT
+                || obj->type == FL_INT_INPUT || obj->type == FL_SECRET_INPUT )
+           && obj->boxtype == FL_DOWN_BOX
+           && obj->form && obj->form->window && ! FL_IS_CANVAS( obj );
+}
+
+static void
+xfq_flush( int    id    FL_UNUSED_ARG,
+           void * data  FL_UNUSED_ARG )
+{
+    XfqEdit *d;
+
+    xfq_flush_set = 0;
+    for ( d = xfq_edits; d; d = d->next )
+        if ( d->pending )
+        {
+            fli_handle_object( d->obj, FL_OTHER, 0, 0, XFQ_EDIT_KEY, NULL, 1 );
+            break;          /* the handler may have changed the list */
+        }
+    for ( d = xfq_edits; d; d = d->next )
+        if ( d->pending && ! xfq_flush_set )
+        {
+            xfq_flush_set = 1;
+            fl_add_timeout( 0, xfq_flush, NULL );
+        }
+}
+
+static void
+xfq_notify( MqLineEdit * e     FL_UNUSED_ARG,
+            int          what,
+            void       * data )
+{
+    ( ( XfqEdit * ) data )->pending |= 1 << what;
+    if ( ! xfq_flush_set )
+    {
+        xfq_flush_set = 1;
+        fl_add_timeout( 0, xfq_flush, NULL );
+    }
+}
+
+/* the form's own window: while XForms draws an object into a pixmap
+ * (double buffering) form->window is that pixmap */
+static Window
+xfq_window( FL_OBJECT * obj )
+{
+    return obj->form && obj->form->window ? fl_get_real_object_window( obj ) : None;
+}
+
+/* where the field shows: hidden objects and forms hide it */
+static void
+xfq_place( XfqEdit * d )
+{
+    FL_OBJECT *obj = d->obj;
+    int show =    obj->visible && obj->form && obj->form->visible == FL_VISIBLE
+               && mq_line_edit_parent( d->e ) == xfq_window( obj );
+
+    if ( show )
+        mq_line_edit_set_geometry( d->e, obj->x, obj->y, obj->w, obj->h );
+    mq_line_edit_set_visible( d->e, show );
+}
+
+static void
+xfq_watch( int    id    FL_UNUSED_ARG,
+           void * data  FL_UNUSED_ARG )
+{
+    XfqEdit *d;
+
+    xfq_watch_set = 0;
+    if ( ! xfq_edits )
+        return;
+    for ( d = xfq_edits; d; d = d->next )
+    {
+        xfq_place( d );
+        if ( d->obj->focus && ! mq_line_edit_has_focus( d->e ) )
+            mq_line_edit_focus( d->e );     /* shown after it took XForms' focus */
+    }
+    xfq_watch_set = 1;
+    fl_add_timeout( 100, xfq_watch, NULL );
+}
+
+/* draws the field as a Qt line edit; 0: XForms draws it */
+static int
+xfq_edit_draw( FL_OBJECT * obj )
+{
+    FLI_INPUT_SPEC *sp = obj->spec;
+    XfqEdit *d = xfq_find( obj );
+    const char *str = sp->str ? sp->str : "";
+    int flags = 0,
+        pos,
+        anchor;
+
+    if ( ! xfq_qt_input( obj ) )
+    {
+        if ( d )
+            xfq_forget( obj );
+        return 0;
+    }
+    if ( d && mq_line_edit_parent( d->e ) != xfq_window( obj ) )
+    {
+        xfq_forget( obj );        /* a new window */
+        d = NULL;
+    }
+    if ( ! d )
+    {
+        MqLineEdit *e = mq_line_edit_new( fl_get_display( ), xfq_window( obj ) );
+
+            if ( ! e )
+            return 0;
+        d = calloc( 1, sizeof *d );
+        d->obj = obj;
+        d->e = e;
+        d->text = strdup( "\001" );
+        d->pos = d->anchor = -1;
+        d->next = xfq_edits;
+        xfq_edits = d;
+        mq_line_edit_set_notify( e, xfq_notify, d );
+        if ( ! xfq_watch_set )
+        {
+            xfq_watch_set = 1;
+            fl_add_timeout( 100, xfq_watch, NULL );
+        }
+    }
+
+    if ( obj->type == FL_SECRET_INPUT )
+        flags |= MQ_EDIT_PASSWORD;
+    if ( obj->type == FL_INT_INPUT )
+        flags |= MQ_EDIT_INTEGER;
+    if ( obj->type == FL_FLOAT_INPUT )
+        flags |= MQ_EDIT_FLOAT;
+    if ( ! obj->active )
+        flags |= MQ_EDIT_DISABLED;
+    if ( ( obj->lstyle & 0xff ) == FL_FIXED_STYLE )
+        flags |= MQ_EDIT_MONOSPACE;
+    mq_line_edit_set_flags( d->e, flags );
+    mq_line_edit_set_max_length( d->e, sp->maxchars > 0 ? sp->maxchars : 0 );
+
+    if ( strcmp( str, d->text ) )
+    {
+        free( d->text );
+        d->text = strdup( str );
+        mq_line_edit_set_text( d->e, str );
+        d->pos = d->anchor = -1;
+    }
+    pos = sp->position < 0 ? - sp->position - 1 : sp->position;
+    anchor = pos;
+    if ( sp->endrange >= 0 && sp->endrange > sp->beginrange )
+        anchor = pos == sp->beginrange ? sp->endrange : sp->beginrange;
+    if ( pos != d->pos || anchor != d->anchor )
+    {
+        d->pos = pos;
+        d->anchor = anchor;
+        mq_line_edit_set_selection( d->e, pos, anchor );
+    }
+    xfq_place( d );
+    if ( obj->focus && ! mq_line_edit_has_focus( d->e ) )
+        mq_line_edit_focus( d->e );
+    if ( sp->drawtype == COMPLETE )
+        fl_draw_object_label_outside( obj );
+    return 1;
+}
+
+/* what the user did in the Qt line edit (xfq_flush) */
+static int
+xfq_edit_pull( FL_OBJECT * obj )
+{
+    FLI_INPUT_SPEC *sp = obj->spec;
+    XfqEdit *d = xfq_find( obj );
+    char *t;
+    int c,
+        a,
+        ret = FL_RETURN_NONE;
+
+    if ( ! d )
+        return ret;
+    d->pending = 0;
+    if ( mq_line_edit_has_focus( d->e ) && ! obj->focus && obj->form )
+        fl_set_focus_object( obj->form, obj );
+    t = mq_line_edit_text( d->e );
+    mq_line_edit_selection( d->e, &c, &a );
+    if ( strcmp( t, sp->str ? sp->str : "" ) )
+    {
+        /* a program's own validator (the built-in ones are Qt's) */
+        if (    sp->validate && sp->validate != int_validator
+             && sp->validate != float_validator
+             && sp->validate != date_validator )
+        {
+            size_t n = strlen( t );
+            int val = sp->validate( obj, sp->str ? sp->str : "", t, n ? ( unsigned char ) t[ n - 1 ] : 0 );
+
+            if ( val != FL_VALID )
+            {
+                if ( val & FL_RINGBELL )
+                    fl_ringbell( 0 );
+                free( t );
+                free( d->text );
+                d->text = strdup( "\001" );    /* back to XForms' string */
+                xfq_edit_draw( obj );
+                return ret;
+            }
+        }
+        fli_safe_free( sp->str );
+        sp->str = fl_strdup( t );
+        sp->size = strlen( t ) + 1;
+        free( d->text );
+        d->text = strdup( t );
+        ret = FL_RETURN_CHANGED;
+        sp->changed = 1;
+        if ( obj->how_return == FL_RETURN_CHANGED )
+            sp->changed = 0;
+    }
+    free( t );
+    sp->position = obj->focus ? c : - c - 1;
+    sp->beginrange = FL_min( a, c );
+    sp->endrange = a != c ? FL_max( a, c ) : -1;
+    d->pos = c;
+    d->anchor = a;
+    return ret;
+}
 
 static void
 get_margin( int        btype,
@@ -265,6 +538,9 @@ draw_input( FL_OBJECT * obj )
     int max_pixels,
         max_pixels_line;
     static char *saved;
+
+    if ( xfq_edit_draw( obj ) )     /* motif-on-qt: Qt draws it */
+        return;
 
     get_margin( obj->boxtype, bw, &xmargin, &ymargin );
     sp->w = sp->input->w - 2 * xmargin;
@@ -1467,6 +1743,8 @@ handle_input( FL_OBJECT * obj,
                 sp->position = 0;
 
             sp->changed = 0;
+            if ( xfq_find( obj ) )              /* motif-on-qt */
+                mq_line_edit_focus( xfq_find( obj )->e );
             fl_redraw_object( sp->input );
             break;
 
@@ -1474,6 +1752,8 @@ handle_input( FL_OBJECT * obj,
             if ( obj->type == FL_MULTILINE_INPUT )
                 sp->dummy->focus = 0;
 
+            if ( xfq_find( obj ) )              /* motif-on-qt */
+                mq_line_edit_unfocus( xfq_find( obj )->e );
             if ( sp->position >= 0 )
                 sp->position = - sp->position - 1;
             sp->endrange = -1;
@@ -1544,7 +1824,13 @@ handle_input( FL_OBJECT * obj,
             }
             break;
 
+        case FL_OTHER:                          /* motif-on-qt */
+            if ( key == XFQ_EDIT_KEY )
+                ret = xfq_edit_pull( obj );
+            break;
+
         case FL_FREEMEM:
+            xfq_forget( obj );                  /* motif-on-qt */
             fli_safe_free( ( ( FLI_INPUT_SPEC * ) obj->spec )->str );
             fli_safe_free( obj->spec );
             return ret;

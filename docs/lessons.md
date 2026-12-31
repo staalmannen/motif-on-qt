@@ -413,3 +413,15 @@ Things that cost time once; check here before debugging something similar.
   FocusOut, nor the focus coming back as a FocusIn (MqXWindow's
   child_focus_). Keys it ignores (Tab, Return, Escape) go on to the X
   window as key presses through Qt's normal propagation.
+
+- XForms draws some objects into a pixmap and copies it to the window
+  (double buffering): during FL_DRAW `obj->form->window` is that pixmap,
+  a different id for every object. A Qt child widget must be parented on
+  `fl_get_real_object_window (obj)`, the form's real window.
+- Qt's text editors insert a tab, and QLineEdit's Return handling works,
+  only from the key event's text: scripted keys (mq_script.cpp) must carry
+  "\t", "\r" and ESC as a keyboard does, or Tab in a QPlainTextEdit
+  silently moves on.
+- Widgets destroyed by the at-exit handler run after Qt's own statics are
+  gone: QPlainTextEdit's focus-out handling then crashes in text layout.
+  mq_widgets.cpp's fields skip it once `mq_exiting` is set.
