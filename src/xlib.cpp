@@ -4096,9 +4096,36 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
       st->drawPrimitive (QStyle::PE_IndicatorToolBarSeparator, &o, &p, nullptr);
     break;
   }
-  case MQ_STYLE_SIZE_GRIP: {
+  case MQ_STYLE_MENU: {
+    QStyleOptionMenuItem o;
+    o.rect = r; o.state = s; o.palette = pal; o.menuItemType = QStyleOptionMenuItem::EmptyArea;
+    st->drawPrimitive (QStyle::PE_PanelMenu, &o, &p, nullptr);
+    QStyleOptionFrame f;
+    f.rect = r; f.state = s; f.palette = pal;
+    f.lineWidth = st->pixelMetric (QStyle::PM_MenuPanelWidth, &f, nullptr);
+    st->drawPrimitive (QStyle::PE_FrameMenu, &f, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_MENU_ITEM: {
+    QStyleOptionMenuItem o;
+    o.rect = r; o.palette = pal; o.menuItemType = QStyleOptionMenuItem::Normal;
+    o.state = (s & ~(QStyle::State_Sunken | QStyle::State_On | QStyle::State_MouseOver)) | QStyle::State_Enabled;
+    if (state & MQ_STYLE_DISABLED) o.state &= ~QStyle::State_Enabled;
+    if (state & MQ_STYLE_ON) o.state |= QStyle::State_Selected;
+    o.maxIconWidth = 0; o.reservedShortcutWidth = 0;
+    p.fillRect (r, pal.color (QPalette::Window));
+    st->drawControl (QStyle::CE_MenuItem, &o, &p, nullptr);
+    break;
+  }
+  case MQ_STYLE_SIZE_GRIP:
+  case MQ_STYLE_SIZE_GRIP_TOP_LEFT:
+  case MQ_STYLE_SIZE_GRIP_TOP_RIGHT:
+  case MQ_STYLE_SIZE_GRIP_BOTTOM_LEFT: {
     QStyleOptionSizeGrip o;
-    o.rect = r; o.state = s; o.palette = pal; o.corner = Qt::BottomRightCorner;
+    o.rect = r; o.state = s; o.palette = pal;
+    o.corner = kind == MQ_STYLE_SIZE_GRIP_TOP_LEFT ? Qt::TopLeftCorner
+             : kind == MQ_STYLE_SIZE_GRIP_TOP_RIGHT ? Qt::TopRightCorner
+             : kind == MQ_STYLE_SIZE_GRIP_BOTTOM_LEFT ? Qt::BottomLeftCorner : Qt::BottomRightCorner;
     st->drawControl (QStyle::CE_SizeGrip, &o, &p, nullptr);
     break;
   }

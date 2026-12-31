@@ -24,50 +24,13 @@ olgx_draw_resize_corner(info, win, x, y, type, state)
     int             x, y, type;
     int             state;
 {
-    int             top_color    = OLGX_WHITE; 
-    int             fill_color   = OLGX_BG1;
-    int             bottom_color = OLGX_BG3;
-    XTextItem       item;
-    char            string[2];
+    /* motif-on-qt: Qt's size grip, for the corner it stands in */
+    static const int kind[4] = { MQ_STYLE_SIZE_GRIP_TOP_LEFT, MQ_STYLE_SIZE_GRIP_TOP_RIGHT,
+                                 MQ_STYLE_SIZE_GRIP, MQ_STYLE_SIZE_GRIP_BOTTOM_LEFT };
+    int s = ResizeArm_Width(info);
 
-    item.nchars = 1;
-    item.font = None;
-    item.chars = string;
-    item.delta = 0;
-
-    if (info->three_d) {
-
-	if (state & OLGX_INVOKED) {
-
-	    top_color = OLGX_BG3;
-	    fill_color = OLGX_BG2;
-	    bottom_color = OLGX_WHITE;
-
-	}
-	/* draw the upper left part */
-
-	string[0] = UL_RESIZE_UL + (3 * type);
-	XDrawText(info->dpy, win, info->gc_rec[top_color]->gc, x, y, &item, 1);
-
-	/* draw the lower right part */
-
-	string[0] = UL_RESIZE_LR + (3 * type);
-	XDrawText(info->dpy, win, info->gc_rec[bottom_color]->gc, x, y, &item, 1);
-
-	string[0] = UL_RESIZE_FILL + (3 * type);
-	XDrawText(info->dpy, win, info->gc_rec[fill_color]->gc, x, y, &item, 1);
-
-    } else {
-
-	string[0] = UL_RESIZE_OUTLINE + type;
-	XDrawText(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, &item, 1);
-	string[0] = UL_RESIZE_FILL + (3 * type);
-	XDrawText(info->dpy, win, (state & OLGX_INVOKED) ? 
-                                   info->gc_rec[OLGX_BLACK]->gc :
-		                   info->gc_rec[OLGX_WHITE]->gc,
-                  x, y, &item, 1);
-
-    }
+    xvq_draw(info, win, MQ_STYLE_PANEL, 0, x, y, s, s);
+    xvq_draw(info, win, kind[type & 3], state & OLGX_INVOKED ? MQ_STYLE_SUNKEN : 0, x, y, s, s);
 }
 
 void
@@ -76,77 +39,32 @@ olgx_draw_pushpin(info, win, x, y, type)
     Window          win;
     int             x, y, type;
 {
-    int             top_color = OLGX_WHITE;
-    int             fill_color = OLGX_BG2;
-    int             bottom_color = OLGX_BG3;
-    XTextItem       item;
-    char            string[2];
-
-    item.nchars = 1;
-    item.font = None;
-    item.chars = string;
-    item.delta = 0;
+    /* motif-on-qt: a Qt tool button, pressed in while the pin is in,
+       holding a pin drawn in Qt's text colour: seen from the side while
+       out, its head from the front while in. The default is framed. */
+    int w = info->pp_width, h = info->pp_height;
+    int in = (type & OLGX_PUSHPIN_IN) != 0, off = (type & OLGX_INACTIVE) != 0;
+    int my = y + h / 2, r = h / 4 > 2 ? h / 4 : 2;
+    unsigned long old;
+    GC gc;
 
     if (type & OLGX_ERASE)
-	/*
-	 * 29 and 17 is a hack,max width is 29 for allpoint sizes and 17 is
-	 * the max height.should'nt rub anything closeby because of other
-	 * open look specifications
-	 */
-
-	XClearArea(info->dpy, win, x, y, 29, 17,0);
-
-    if (info->three_d) {
-
-	/* draw the upper left part */
-
-	if ((type & OLGX_PUSHPIN_OUT) && (type & OLGX_DEFAULT)) {
-
-	    string[0] = PUSHPIN_OUT_DEFAULT_TOP;
-	    XDrawText(info->dpy, win, info->gc_rec[top_color]->gc, x, y, &item, 1);
-	    string[0] = PUSHPIN_OUT_DEFAULT_BOTTOM;
-	    XDrawText(info->dpy, win, info->gc_rec[bottom_color]->gc, x, y, &item, 1);
-	    string[0] = PUSHPIN_OUT_DEFAULT_MIDDLE;
-	    XDrawText(info->dpy, win, info->gc_rec[fill_color]->gc, x, y, &item, 1);
-
-	} else {
-
-	    string[0] = (type & OLGX_PUSHPIN_IN) ? PUSHPIN_IN_TOP :
-		PUSHPIN_OUT_TOP;
-	    XDrawText(info->dpy, win, info->gc_rec[top_color]->gc, x, y, &item, 1);
-
-	    /* draw the lower right part */
-
-	    string[0] = (type & OLGX_PUSHPIN_IN) ? PUSHPIN_IN_BOTTOM :
-		PUSHPIN_OUT_BOTTOM;
-	    XDrawText(info->dpy, win, info->gc_rec[bottom_color]->gc, x, y, &item, 1);
-
-	    string[0] = (type & OLGX_PUSHPIN_IN) ? PUSHPIN_IN_MIDDLE :
-		PUSHPIN_OUT_MIDDLE;
-	    XDrawText(info->dpy, win, info->gc_rec[fill_color]->gc, x, y, &item, 1);
-
-	}
-
-    } else {			/* 2d */
-
-	if ((type & OLGX_DEFAULT) && (type & OLGX_PUSHPIN_OUT)) {
-
-	    string[0] = OLG_MENU_DEFAULT_PIN_OUT;
-	    XDrawText(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, &item, 1);
-
-	} else {
-
-	    string[0] = (type & OLGX_PUSHPIN_IN) ? OLG_MENU_PIN_IN :
-		OLG_MENU_PIN_OUT;
-	    XDrawText(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, &item, 1);
-
-	}
-
+        XClearArea(info->dpy, win, x, y, 29, 17, 0);
+    xvq_draw(info, win, MQ_STYLE_TOOL_BUTTON,
+             (in ? MQ_STYLE_SUNKEN | MQ_STYLE_ON : MQ_STYLE_RAISED) | (off ? MQ_STYLE_DISABLED : 0),
+             x, y, w, h);
+    old = xvq_text_colour(info, off ? MQ_PALETTE_DISABLED_TEXT : MQ_PALETTE_WINDOW_TEXT);
+    gc = info->gc_rec[OLGX_TEXTGC]->gc;
+    if (in)
+        XFillArc(info->dpy, win, gc, x + w / 2 - r, my - r, 2 * r, 2 * r, 0, 360 * 64);
+    else {
+        XDrawLine(info->dpy, win, gc, x + 3, my, x + w - 4 - r, my);
+        XFillRectangle(info->dpy, win, gc, x + w - 4 - r, my - r, r, 2 * r + 1);
+        XDrawLine(info->dpy, win, gc, x + w - 4, my - r - 1, x + w - 4, my + r + 1);
     }
-
-    if (type & OLGX_INACTIVE)
-	olgx_stipple_rect(info, win, x, y, 29, 12);
-
+    xvq_text_colour_restore(info, old);
+    if ((type & OLGX_DEFAULT) && !in)
+        xvq_draw(info, win, MQ_STYLE_FOCUS_RECT, 0, x, y, w, h);
 }
 
 /*
@@ -168,12 +86,12 @@ olgx_draw_text_ledge(info, win, x, y, width)
     Window          win;
     int             x, y, width;
 {
+    /* motif-on-qt: a line in Qt's dark colour (Qt's separator is too faint
+       for a text field's underline) */
+    unsigned long old = xvq_text_colour(info, MQ_PALETTE_DARK);
 
-    if (info->three_d)
-	olgx_draw_box(info, win, x, y, width, 2, OLGX_NORMAL, 1);
-    else
-      XDrawLine(info->dpy,win, info->gc_rec[OLGX_BLACK]->gc, x, y, x + width - 1, y);
-
+    XDrawLine(info->dpy, win, info->gc_rec[OLGX_TEXTGC]->gc, x, y, x + width - 1, y);
+    xvq_text_colour_restore(info, old);
 }
 
 
