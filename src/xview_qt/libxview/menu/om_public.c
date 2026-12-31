@@ -86,11 +86,7 @@ Pkg_private Xv_opaque menu_item_sets();
 Pkg_private Xv_opaque menu_item_gets();
 Pkg_private void menu_return_no_value();
 Pkg_private void menu_done();
-Pkg_private void menu_render();
 Pkg_private void menu_set_pin_window();
-Pkg_private void menu_window_event_proc();
-Pkg_private void menu_shadow_event_proc();
-Pkg_private Notify_value menu_client_window_event_proc();
 
 /* destroy routines for menus and menu_items */
 Pkg_private void menu_destroys(), menu_item_destroys();
@@ -434,43 +430,7 @@ va_dcl		/*** WARNING: menu_show does not support ATTR_LIST. ***/
     DRAWABLE_INFO_MACRO(win, info);
     display = xv_display(info);
 
-    /*
-     * Grab all input and disable anybody but us from writing to screen while
-     * we are violating window overlapping.
-     */
-    if (XGrabPointer(display, (int)xv_get(win, XV_XID),
-		     False,	/* owner events: report events relative to
-				 * grab window */
-		     ButtonPressMask | ButtonReleaseMask |
-			 ButtonMotionMask,	/* event mask */
-		     GrabModeAsync,	/* pointer mode */
-		     GrabModeAsync,	/* keyboard mode */
-		     None,	/* confine to: don't confine pointer */
-		     0,		/* cursor: use default window cursor */
-		     CurrentTime)	/* time */
-	!=GrabSuccess) {
-	xv_error((Xv_object)NULL,
-		 ERROR_STRING, 
-		    XV_MSG("menu_show: unable to grab pointer"),
-		 ERROR_PKG, MENU,
-		 NULL);
-	goto menu_show_error;
-    }
-    if (XGrabKeyboard(display, (int)xv_get(win, XV_XID),
-		     False,	/* owner events: report events relative to
-				 * grab window */
-		     GrabModeAsync,	/* pointer mode */
-		     GrabModeAsync,	/* keyboard mode */
-		     CurrentTime)	/* time */
-	!=GrabSuccess) {
-	xv_error(0,
-		 ERROR_STRING, 
-		    XV_MSG("menu_show: unable to grab keyboard"),
-		 ERROR_PKG, MENU,
-		 0);
-	XUngrabPointer(display, CurrentTime);
-	goto menu_show_error;
-    }
+    /* motif-on-qt: no grabs, the Qt menu takes the pointer and keyboard */
 #ifdef OW_I18N
     menu->ic_was_active = FALSE;
     if (xv_get(win, WIN_USE_IM) == TRUE
@@ -497,8 +457,6 @@ va_dcl		/*** WARNING: menu_show does not support ATTR_LIST. ***/
 			XV_MSG("menu_show: unable to allocate group_info"),
 		     ERROR_PKG, MENU,
 		     0);
-	    XUngrabPointer(display, CurrentTime);
-	    XUngrabKeyboard(display, CurrentTime);
 #ifdef OW_I18N
 	    if (menu->ic_was_active == TRUE)
 		xv_set(win, WIN_IC_ACTIVE, TRUE, NULL);
@@ -554,15 +512,6 @@ va_dcl		/*** WARNING: menu_show does not support ATTR_LIST. ***/
 
     menu->stay_up = FALSE;		/* assume non-stay-up mode */
 
-    /*
-     * Interpose an event function on the client window to catch the mouse
-     * button events.
-     * Note: fixed to make xv_window_loop work for menus
-     */
-    notify_interpose_event_func(win, menu_client_window_event_proc,
-         			WIN_IS_IN_LOOP ? NOTIFY_IMMEDIATE :
-				NOTIFY_SAFE);
-
     /* motif-on-qt: a Qt menu */
     xvq_menu_run(display, menu, group_info, win, iep, position_rectp);
     return;
@@ -587,8 +536,6 @@ menu_done(m)
     display = xv_display(info);
     server = xv_server(info);
 
-    XUngrabPointer(display, CurrentTime);
-    XUngrabKeyboard(display, CurrentTime);
 #ifdef OW_I18N
     if (m->ic_was_active == TRUE)
 	xv_set(m->group_info->client_window, WIN_IC_ACTIVE, TRUE, NULL);
@@ -627,11 +574,6 @@ menu_done(m)
     if (m->done_proc)
 	(m->done_proc) (MENU_PUBLIC(m), result);
 
-    /* fixed to make xv_window_loop work for menus */
-    notify_remove_event_func(m->group_info->client_window,
-			     menu_client_window_event_proc, 
-			     WIN_IS_IN_LOOP ? NOTIFY_IMMEDIATE :
-                             NOTIFY_SAFE);
     m->group_info = NULL;
     xv_set(server, XV_KEY_DATA, (Attr_attribute)menu_active_menu_key, NULL, NULL);
 }
