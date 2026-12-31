@@ -108,12 +108,10 @@ typedef struct
     short            padh;
     short            cellh;
     short            isEntry;       /* true if menu is setup via entry struct */
-    int              par_y;
     FL_FORM        * form;
 } PopUP;
 
 
-static void grab_both( PopUP * );
 static void reset_radio( PopUP *,
                          MenuItem * );
 
@@ -151,10 +149,6 @@ static int pup_title_ascent = 0,
            pup_title_desc   = 0;
 static Cursor pup_defcursor = 0;
 
-static int pup_subreturn;
-
-static int pup_using_keys = 0;
-static int pup_internal_showpup_call = 0;
 
 
 /************ data struct maintanance ******************{**/
@@ -855,82 +849,9 @@ wait_for_close( Window win )
 }
 
 
-/****************************************************************
- * Global routine of doing pop-ups. Never returns unless user
- * does something with the pointer. For "hanging" pop-ups, a
- * pointer & focus grab will be activated and released upon returning.
- * Since requested item might be inactive, search for next active
- * item if current one is not
- ****************************************************************/
-
-static int
-get_valid_entry( PopUP * m,
-                 int     target,
-                 int     dir )
-{
-    if ( target < 1 )
-        target = dir < 0 ? m->nitems : 1;
-    if ( target > m->nitems )
-        target = dir < 0 ? m->nitems : 1;
-
-    for ( ; target > 0 && target <= m->nitems; target += dir )
-        if ( ! ( m->item[ target - 1 ]->mode & FL_PUP_GREY ) )
-            return target;
-
-    /* wrap */
-
-    if ( target < 1 )
-        target = dir < 0 ? m->nitems : 1;
-    if ( target > m->nitems )
-        target = dir < 0 ? m->nitems : 1;
-
-    for ( ; target > 0 && target <= m->nitems; target += dir )
-        if ( ! ( m->item[ target - 1 ]->mode & FL_PUP_GREY ) )
-            return target;
-
-    M_err( "get_valid_entry", "No valid entries among total of %d", m->nitems );
-    return 0;
-}
-
 
 #define alt_down    ( metakey_down( keymask ) != 0 )
 
-
-
-
-/***************************************
- ***************************************/
-
-static void
-grab_both( PopUP * m )
-{
-    unsigned int evmask = m->event_mask;
-
-    /* Set the window we're using */
-
-    fl_winset( m->win );
-
-    /* Get rid of all non-pointer events in event_mask */
-
-    evmask &= ~ ( ExposureMask | KeyPressMask );
-    XSync( flx->display, 0 );
-    fl_msleep( 30 );
-    XChangeActivePointerGrab( flx->display, evmask, m->cursor, CurrentTime );
-
-    /* Do pointer and keyboard grab */
-
-    if ( XGrabPointer( flx->display, m->win, False, evmask, GrabModeAsync,
-                       GrabModeAsync, None, m->cursor, CurrentTime )
-                                                                != GrabSuccess )
-        M_err( "grab_both", "Can't grab pointer" );
-
-    if ( XGrabKeyboard( flx->display, m->win, False, GrabModeAsync,
-                        GrabModeAsync, CurrentTime ) != GrabSuccess )
-    {
-        M_err( "grab_both", "Can't grab keyboard" );
-        XUngrabPointer( flx->display, CurrentTime );
-    }
-}
 
 
 /***************************************
@@ -940,11 +861,6 @@ grab_both( PopUP * m )
 int
 fl_dopup( int n )
 {
-    PopUP *m = menu_rec + n;
-    int val = 0;
-    MenuItem *item = 0;
-    XEvent xev;
-
     if ( n < 0 || n >= fl_maxpup || ! menu_rec[ n ].used )
     {
         M_err( "fl_dopup", "bad pupID: %d\n", n );
@@ -1531,7 +1447,6 @@ void
 fl_showpup( int n )
 {
     PopUP *m = menu_rec + n;
-    int req_y = exty;
     unsigned int dummy;
 
     if ( n < 0 || n >= fl_maxpup || ! menu_rec[ n ].used )
@@ -1691,7 +1606,6 @@ fl_showpup( int n )
        a sync so that we can be sure all events are already on the event
        queue). */
 
-    if ( ! pup_internal_showpup_call )
     {
         XEvent ev;
 
@@ -1700,12 +1614,6 @@ fl_showpup( int n )
 
         while ( XCheckWindowEvent( flx->display, m->win, AllEventsMask, &ev) )
             /* empty */ ;
-    }
-    else
-    {
-        m->par_y = m->padh + req_y - m->y;
-        grab_both( m );
-        pup_internal_showpup_call = 0;
     }
 
     draw_popup( m );

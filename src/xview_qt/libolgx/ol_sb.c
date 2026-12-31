@@ -26,7 +26,7 @@
 
 
 /*
- * olgx_draw_elvator() Private Routine Renders the elevator of the scrollbar
+ * olgx_draw_elevator() Renders the elevator of the scrollbar
  */
 
 
@@ -34,184 +34,26 @@ void
 olgx_draw_elevator(info, win, x, y, state)
     Graphics_info  *info;
     Window          win;
-    int             state;
+    int             x, y, state;
 {
-    char            string[2];
-    int             initial;
-    int             newy = 0;
-    int             newx = 0;
-    int		    sbheight;
+    /* motif-on-qt: a short Qt scroll bar whose arrows and thumb are the
+       elevator's three parts (line backward, drag, line forward) */
+    int vertical = !(state & OLGX_HORIZONTAL);
+    int w = ScrollbarElevator_Width(info);
+    int sbh = (state & OLGX_ABBREV) ? info->abbsb_height : ScrollbarElevator_Height(info);
+    int third = (state & OLGX_ABBREV) ? sbh / 2 : sbh / 3;
+    int tlen = (state & OLGX_ABBREV) ? 0 : sbh - 2 * third;
+    int pressed = (state & OLGX_SCROLL_FORWARD) ? MQ_SCROLL_ADD_LINE
+                  : (state & OLGX_SCROLL_BACKWARD) ? MQ_SCROLL_SUB_LINE
+                  : (state & OLGX_SCROLL_ABSOLUTE) ? MQ_SCROLL_THUMB : 0;
+    int st = (state & OLGX_INACTIVE) ? MQ_STYLE_DISABLED : 0;
 
-    if (state & OLGX_ABBREV)
-	sbheight = info->abbsb_height;
+    if (vertical)
+        mq_style_draw_scrollbar(info->dpy, win, xvq_gc(info), x, y, w, sbh, 1,
+                                third, tlen, pressed, st);
     else
-	sbheight = ScrollbarElevator_Height(info);
-
-    if ((state & OLGX_ERASE))
-	XClearArea(info->dpy, win, 
-                       x - 1, y - 1,
-		       (state & OLGX_HORIZONTAL) ? 
-		          (sbheight + 2) : ((ScrollbarElevator_Width(info)) + 2),
-		       (state & OLGX_VERTICAL) ? 
-		          (sbheight + 2) : ((ScrollbarElevator_Width(info)) + 2),0);
-
-    XFillRectangle(info->dpy, win, info->three_d ? info->gc_rec[OLGX_BG1]->gc :
-                                             info->gc_rec[OLGX_WHITE]->gc,x,y,
-           	   (state & OLGX_HORIZONTAL) ? 
-	            (sbheight-1 ) : ((ScrollbarElevator_Width(info))-1),
-		   (state & OLGX_VERTICAL) ? 
-		    (sbheight-1):((ScrollbarElevator_Width(info))-1));
-
-    if (info->three_d) {	/* 3d begins */
-
-
-	if (state & OLGX_ABBREV)
-	    initial = (state & OLGX_HORIZONTAL) ? 
-                       HORIZ_ABBREV_SB_UL : VERT_ABBREV_SB_UL;
-	else
-	    initial = (state & OLGX_HORIZONTAL) ? HORIZ_SB_UL : VERT_SB_UL;
-
-	string[0] = initial;
-	XDrawString(info->dpy, win, info->gc_rec[OLGX_WHITE]->gc, x, y,
-		    string, 1);
-
-	string[0] = initial + 1;
-	XDrawString(info->dpy, win, info->gc_rec[OLGX_BG3]->gc, x, y, string, 1);
-
-	if (state & OLGX_SCROLL_BACKWARD) {
-
-	    newx = x;
-	    newy = y;
-	    string[0] = (state & OLGX_VERTICAL) ? VERT_SB_TOPBOX_FILL
-		: HORIZ_SB_LEFTBOX_FILL;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_BG2]->gc, newx, y,
-			string, 1);
-
-	} else if (state & OLGX_SCROLL_FORWARD) {
-	    newy = (state & OLGX_HORIZONTAL) ? y :
-		y + (((ScrollbarElevator_Height(info) - 2) / 3) << 1);
-	    newx = (state & OLGX_VERTICAL) ? x :
-		x + (((ScrollbarElevator_Height(info) - 2) / 3) << 1);
-
-	    if (state & OLGX_ABBREV) {
-
-		if (state & OLGX_VERTICAL)
-		    newy = y + ((ScrollbarElevator_Height(info) - 2) / 3);
-		else if (state & OLGX_HORIZONTAL)
-		    newx = x + ((ScrollbarElevator_Height(info) - 2) / 3);
-	    }
-	    string[0] = (state & OLGX_VERTICAL) ? VERT_SB_BOTBOX_FILL :
-		HORIZ_SB_RIGHTBOX_FILL;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_BG2]->gc, newx, newy,
-                        string, 1);
-
-	} else if (state & OLGX_SCROLL_ABSOLUTE) {
-
-	    newx = (state & OLGX_VERTICAL) ? x :
-		x + ((ScrollbarElevator_Height(info) - 2) / 3) + 1;
-	    newy = (state & OLGX_HORIZONTAL) ? y - 1 :
-		y + ((ScrollbarElevator_Height(info) - 2) / 3);
-
-	    string[0] = DIMPLE_UL;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, newx, newy,
-			string, 1);
-
-	    string[0] = DIMPLE_LR;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_WHITE]->gc, newx, newy,
-			string, 1);
-
-	    string[0] = DIMPLE_FILL;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_BG2]->gc, newx, newy,
-			string, 1);
-
-	    newx = 0;
-	    newy = 0;
-	}
-	if ((newy) || (newx)) {
-
-	    string[0] = (state & OLGX_VERTICAL) ? VERT_SB_BOX_UL : HORIZ_SB_BOX_UL;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_BG3]->gc, newx, newy,
-                        string, 1);
-
-	    string[0] = (state & OLGX_VERTICAL) ? VERT_SB_BOX_LR : HORIZ_SB_BOX_LR;
-	    XDrawString(info->dpy, win, info->gc_rec[OLGX_WHITE]->gc, newx, newy, 
-                        string, 1);
-
-	}
-       if (state & OLGX_INACTIVE)
-        olgx_stipple_rect(info, win, x, y, 
- 		         (state & OLGX_HORIZONTAL) ? 
-		          (sbheight + 2) : ((ScrollbarElevator_Width(info))+2),
-		         (state & OLGX_VERTICAL) ? 
-		          (sbheight + 2):((ScrollbarElevator_Width(info))+2));
-    }
-
-     /* 3d ends */ 
-
-    else {
-
-	/* 2d begins */
-
-	if (state & OLGX_ABBREV) {	/* abbrev scroll bar */
-
-	    if (state & OLGX_SCROLL_BACKWARD)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    OLG_HSB_REDUCED_ELEVATOR_LINE_BACKWARD :
-		    OLG_VSB_REDUCED_ELEVATOR_LINE_BACKWARD;
-
-	    else if (state & OLGX_SCROLL_FORWARD)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    OLG_HSB_REDUCED_ELEVATOR_LINE_FORWARD :
-		    OLG_VSB_REDUCED_ELEVATOR_LINE_FORWARD;
-
-	    else		/* default - normal -uninvoked scrollbar */
-		initial = (state & OLGX_HORIZONTAL) ?
-		    OLG_HSB_REDUCED_ELEVATOR :
-		    OLG_VSB_REDUCED_ELEVATOR;
-
-	} else {		/* normal scrollbar */
-
-	    if (state & OLGX_SCROLL_BACKWARD)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    OLG_HSB_ELEVATOR_LINE_BACKWARD :
-		    OLG_VSB_ELEVATOR_LINE_BACKWARD;
-
-	    else if (state & OLGX_SCROLL_NO_BACKWARD)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    HORIZ_SB_NO_BACK_OUTLINE :
-		    VERT_SB_NO_BACK_OUTLINE;
-
-	    else if (state & OLGX_SCROLL_NO_FORWARD)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    HORIZ_SB_NO_FWD_OUTLINE :
-		    VERT_SB_NO_FWD_OUTLINE;
-
-	    else if (state & OLGX_INACTIVE)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    HORIZ_SB_INACTIVE_OUTLINE :
-		    VERT_SB_INACTIVE_OUTLINE;
-
-	    else if (state & OLGX_SCROLL_FORWARD)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    OLG_HSB_ELEVATOR_LINE_FORWARD :
-		    OLG_VSB_ELEVATOR_LINE_FORWARD;
-
-	    else if (state & OLGX_SCROLL_ABSOLUTE)
-		initial = (state & OLGX_HORIZONTAL) ?
-		    OLG_HSB_ELEVATOR_ABSOLUTE :
-		    OLG_VSB_ELEVATOR_ABSOLUTE;
-
-	    else		/* default - normal -uninvoked scrollbar */
-		initial = (state & OLGX_HORIZONTAL) ? OLG_HSB_ELEVATOR :
-		    OLG_VSB_ELEVATOR;
-
-
-	}
-
-	string[0] = initial;
-	XDrawString(info->dpy, win, info->gc_rec[OLGX_BLACK]->gc, x, y, string, 1);
-    }
-
+        mq_style_draw_scrollbar(info->dpy, win, xvq_gc(info), x, y, sbh, w, 0,
+                                third, tlen, pressed, st);
 }
 
 
@@ -250,48 +92,6 @@ olgx_scroll_stipple_rects(info, win, rects, numrects)
 
 
 
-/*
- * olgx_compute_intersection computes the intersection between two rectangles
- * and either: returns the size and pos of the portion of the first rectangle
- * not intersecting with the second rect . or returns NULL if they do not
- * intersect . Private Routine
- * 
- * Callers responsibility to free the result!
- */
-
-XRectangle     *
-olgx_compute_intersection(rect1, rect2)
-    XRectangle     *rect1;
-    XRectangle     *rect2;
-
-{
-
-    Region          region1;
-    Region          region2;
-    XRectangle     *result_rect;
-
-    /* Create two Regions out of the two rects passed */
-    region1 = XCreateRegion();
-    XUnionRectWithRegion(rect1, region1, region1);
-    region2 = XCreateRegion();
-    XUnionRectWithRegion(rect2, region2, region2);
-
-    /* Get the 1st region minus the second region */
-    XSubtractRegion(region1, region2, region2);
-
-    /* Get the smallest rect enclsing the result rect */
-    result_rect = (XRectangle *) malloc(sizeof(XRectangle));
-    XClipBox(region2, result_rect);
-
-    /* Free the region data */
-    XDestroyRegion(region1);
-    XDestroyRegion(region2);
-
-    /* Callers responsibility to free result_rect if not null */
-    return (result_rect);
-
-
-}
 
 
 /* motif-on-qt: a scroll bar of Qt's style, in XView's arrangement: the
@@ -309,9 +109,6 @@ olgx_draw_scrollbar(ginfo, win, x, y, length, elev_pos, old_elev_pos,
     int w = ScrollbarElevator_Width(ginfo);
     int sbh = (state & OLGX_ABBREV) ? ginfo->abbsb_height : ScrollbarElevator_Height(ginfo);
     int eb = Vertsb_Endbox_Height(ginfo);
-    int pressed = (state & OLGX_SCROLL_FORWARD) ? MQ_SCROLL_ADD_LINE
-                  : (state & OLGX_SCROLL_BACKWARD) ? MQ_SCROLL_SUB_LINE
-                  : (state & OLGX_SCROLL_ABSOLUTE) ? MQ_SCROLL_THUMB : 0;
     int st = (state & OLGX_INACTIVE) ? MQ_STYLE_DISABLED : 0;
     GC gc;
 
@@ -338,15 +135,8 @@ olgx_draw_scrollbar(ginfo, win, x, y, length, elev_pos, old_elev_pos,
         }
     }
     /* the elevator */
-    {
-        int third = (state & OLGX_ABBREV) ? sbh / 2 : sbh / 3;
-        int tlen = (state & OLGX_ABBREV) ? 0 : sbh - 2 * third;
-
-        if (vertical)
-            mq_style_draw_scrollbar(ginfo->dpy, win, gc, x, elev_pos, w, sbh, 1,
-                                    third, tlen, pressed, st);
-        else
-            mq_style_draw_scrollbar(ginfo->dpy, win, gc, elev_pos, y, sbh, w, 0,
-                                    third, tlen, pressed, st);
-    }
+    if (vertical)
+        olgx_draw_elevator(ginfo, win, x, elev_pos, state);
+    else
+        olgx_draw_elevator(ginfo, win, elev_pos, y, state);
 }
