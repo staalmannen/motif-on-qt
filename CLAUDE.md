@@ -57,8 +57,8 @@ quit"` (see docs/testing.md).
   (menu_show) as Qt menus, the choice put back through menu_done;
   `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
   txt_once.c) text subwindows as Qt plain text edits;
-  `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
-  message boxes, `libxview/file_chooser/file_chsr.c` the file chooser as
+  `libxview/notice/` notices as Qt message boxes (non-blocking ones
+  polled by an itimer; notice_ol.c/notice_itm.c drawing removed), `libxview/file_chooser/file_chsr.c` the file chooser as
   Qt's file dialog (mq_dialogs.h)
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,

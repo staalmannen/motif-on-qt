@@ -55,6 +55,16 @@ int mq_message_box (Display *dpy, Window parent, int kind, const char *title,
                     const char *text, const char *const *buttons, int n_buttons,
                     int default_button);
 
+/* The same box, not waiting: mq_message_box_result is -2 while it is
+ * open, then what mq_message_box returns; mq_message_box_close takes it
+ * down (if still shown) and frees it. */
+typedef struct MqMessageBoxOpen MqMessageBoxOpen;
+MqMessageBoxOpen *mq_message_box_open (Display *dpy, Window parent, int kind, const char *title,
+                                       const char *text, const char *const *buttons,
+                                       int n_buttons, int default_button);
+int mq_message_box_result (MqMessageBoxOpen *box);
+void mq_message_box_close (MqMessageBoxOpen *box);
+
 /* A line of text: label above the entry, initial text in it. Returns the
  * text (free() it), or NULL if cancelled. */
 enum { MQ_INPUT_PASSWORD = 1 };

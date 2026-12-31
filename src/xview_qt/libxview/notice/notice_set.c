@@ -832,9 +832,7 @@ notice_generic_set(notice, avlist, is_object)
 	     * only when in screen locking mode), or new message
 	     * or buttons were specified.
 	     */
-            if (notice->need_layout || new_msg || butt_changed)  {
-		notice_subframe_layout(notice, TRUE, TRUE);
-            }
+            /* motif-on-qt: no sub frame to lay out (a Qt message box) */
         }
     }
 
@@ -888,20 +886,7 @@ Notice_info	*notice;
 	busy_frames = notice->busy_frames;
 
         if (notice->show)  {
-	    Xv_window	root = (Xv_window)xv_get(notice->sub_frame, XV_ROOT, NULL);
-	    Rect	*rect;
-
-	    /*
-	     * Get current ptr position on root window
-	     */
-	    rect = (Rect *) xv_get(root, WIN_MOUSE_XY);
-    
-	    /*
-	     * Save this for later - when notice is popped down we want to
-	     * warp the pointer back to the saved (x,y) position
-	     */
-	    notice->old_mousex = rect->r_left;
-	    notice->old_mousey = rect->r_top;
+	    /* motif-on-qt: no pointer to warp back (Qt places the box) */
     
             /*
              * Make subframe busy
@@ -960,8 +945,10 @@ Notice_info	*notice;
 	    else  {
 		/*
 		 * Non thread blocking case
+		 * motif-on-qt: a Qt message box that does not wait
 		 */
-                xv_set(notice->sub_frame, XV_SHOW, TRUE, NULL);
+		extern void xvq_notice_open();
+		xvq_notice_open(notice);
 	    }
         }
         else  {
@@ -986,7 +973,8 @@ Notice_info	*notice;
 	     * For thread blocking case, this was done above already.
              */
 	    if (!notice->block_thread)  {
-                xv_set(notice->sub_frame, XV_SHOW, FALSE, NULL);
+		extern void xvq_notice_close();
+		xvq_notice_close(notice);	/* motif-on-qt */
 	    }
         }
     break;

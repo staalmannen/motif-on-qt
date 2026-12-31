@@ -219,11 +219,13 @@ and what the program changes (`textsw_replace`, a loaded file, the
 insertion point, the selection) shows in Qt. The editor takes the keyboard
 focus when XView gives it to the view; XView's menu and keys Qt does not
 use still reach the textsw.
-Notices that wait for an answer (`notice_prompt`, screen-locking and
-`NOTICE_BLOCK_THREAD` notices) are Qt message boxes: the notice's lines
-and buttons, the default button on Return, the button's value returned,
-`NOTICE_STATUS` set and the event proc called as XView does. Notices that
-do not block stay XView's own windows (the program may take them down).
+Notices are Qt message boxes: the notice's lines and buttons, the
+default button on Return, `NOTICE_STATUS` set and the event proc called
+as XView does. Those that wait for an answer (`notice_prompt`,
+screen-locking and `NOTICE_BLOCK_THREAD` notices) return the button's
+value; those that do not block leave the program running, report the
+button later and can be taken down by the program (XV_SHOW FALSE,
+xv_destroy). XView's own notice windows and their drawing are gone.
 Its file chooser (`FILE_CHOOSER`, which `textedit`'s Open, Save and
 Include use) is Qt's file dialog: XView's own checks (read and write
 permission, overwrite confirmation) and the program's notify proc still
