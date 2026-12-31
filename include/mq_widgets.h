@@ -44,7 +44,9 @@ enum {
   MQ_EDIT_INTEGER = 1 << 5,    /* only what can start an integer (0x hex too) */
   MQ_EDIT_FLOAT = 1 << 6,      /* only what can start a floating point number */
   MQ_EDIT_RIGHT = 1 << 7,      /* right-aligned text */
-  MQ_EDIT_CENTER = 1 << 8
+  MQ_EDIT_CENTER = 1 << 8,
+  MQ_EDIT_WRAP = 1 << 9,       /* multi-line: wrap at the width */
+  MQ_EDIT_TABS = 1 << 10       /* multi-line: Tab types a tab (Shift/Ctrl+Tab go on) */
 };
 
 typedef struct MqLineEdit MqLineEdit;
@@ -52,6 +54,10 @@ typedef struct MqLineEdit MqLineEdit;
 /* A single-line text field in the X window parent (hidden until shown).
  * Coordinates are parent's. */
 MqLineEdit *mq_line_edit_new (Display *dpy, Window parent);
+/* A multi-line plain text field (Return types a new line; scroll bars as
+ * needed); the other functions work on both, but for the line edit's
+ * flags (password, validators, alignment) and maximum length */
+MqLineEdit *mq_text_edit_new (Display *dpy, Window parent);
 void mq_line_edit_destroy (MqLineEdit *e);
 long mq_line_edit_id (MqLineEdit *e);
 Window mq_line_edit_parent (MqLineEdit *e);

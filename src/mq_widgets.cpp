@@ -4,6 +4,8 @@
 #include <QFontDatabase>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QTextCursor>
 #include <QPointer>
 #include <QRegularExpressionValidator>
 #include <cstdlib>
@@ -13,6 +15,7 @@
 QWidget *mq_window_qwidget (Window win);
 void mq_queue_xevent (const XEvent &e);
 extern "C" void mq_window_child_focus (QWidget *top, bool in);
+extern bool mq_exiting;
 
 extern "C" Atom mq_widget_message_atom (Display *dpy)
 {
@@ -21,14 +24,10 @@ extern "C" Atom mq_widget_message_atom (Display *dpy)
   return a;
 }
 
-namespace {
-
-class Edit;
-
-}
-
 struct MqLineEdit {
-  QPointer<Edit> w;
+  QPointer<QWidget> w;
+  QLineEdit *line () const { return qobject_cast<QLineEdit *> (w.data ()); }
+  QPlainTextEdit *multi () const { return qobject_cast<QPlainTextEdit *> (w.data ()); }
   Window parent = None;
   long id = 0;
   int flags = 0;
@@ -55,38 +54,65 @@ void notify (MqLineEdit *e, long what)
   mq_queue_xevent (xe);
 }
 
-class Edit : public QLineEdit {
+/* the focus and key handling both kinds share */
+template <class Base> class Field : public Base {
 public:
   MqLineEdit *rec;
-  Edit (MqLineEdit *r, QWidget *parent) : QLineEdit (parent), rec (r)
-  {
-    connect (this, &QLineEdit::textEdited, this, [this] { if (!rec->quiet) notify (rec, MQ_EDIT_CHANGED); });
-  }
+  Field (MqLineEdit *r, QWidget *parent) : Base (parent), rec (r) {}
 protected:
-  /* Tab moves the toolkit's focus: the key goes on to the X window */
+  /* Tab moves the toolkit's focus: the key goes on to the X window
+   * (unless a multi-line field takes tabs) */
   bool event (QEvent *e) override
   {
     if (e->type () == MQ_QKeyPress || e->type () == MQ_QKeyRelease) {
-      int k = static_cast<QKeyEvent *> (e)->key ();
-      if (k == Qt::Key_Tab || k == Qt::Key_Backtab) { e->ignore (); return false; }
+      auto *ke = static_cast<QKeyEvent *> (e);
+      int k = ke->key ();
+      bool tabs = (rec->flags & MQ_EDIT_TABS) && !(ke->modifiers () & (Qt::ShiftModifier | Qt::ControlModifier));
+      if ((k == Qt::Key_Tab && !tabs) || k == Qt::Key_Backtab) { e->ignore (); return false; }
     }
-    return QLineEdit::event (e);
+    return Base::event (e);
   }
   bool focusNextPrevChild (bool) override { return false; }
   void focusInEvent (QFocusEvent *e) override
   {
-    QLineEdit::focusInEvent (e);
-    if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (window (), true);
+    Base::focusInEvent (e);
+    if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (this->window (), true);
     if (!rec->quiet && e->reason () != Qt::ActiveWindowFocusReason) notify (rec, MQ_EDIT_FOCUS_IN);
   }
   void focusOutEvent (QFocusEvent *e) override
   {
-    QLineEdit::focusOutEvent (e);
-    if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (window (), false);
+    /* windows destroyed at exit, after Qt's text layout statics */
+    if (mq_exiting) { QWidget::focusOutEvent (e); return; }
+    Base::focusOutEvent (e);
+    if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (this->window (), false);
     if (!rec->quiet && e->reason () != Qt::ActiveWindowFocusReason && e->reason () != Qt::PopupFocusReason)
       notify (rec, MQ_EDIT_FOCUS_OUT);
   }
 };
+
+class Edit : public Field<QLineEdit> {
+public:
+  Edit (MqLineEdit *r, QWidget *parent) : Field<QLineEdit> (r, parent)
+  {
+    connect (this, &QLineEdit::textEdited, this, [this] { if (!rec->quiet) notify (rec, MQ_EDIT_CHANGED); });
+  }
+};
+
+class Text : public Field<QPlainTextEdit> {
+public:
+  Text (MqLineEdit *r, QWidget *parent) : Field<QPlainTextEdit> (r, parent)
+  {
+    setLineWrapMode (QPlainTextEdit::NoWrap);
+    connect (this, &QPlainTextEdit::textChanged, this, [this] { if (!rec->quiet) notify (rec, MQ_EDIT_CHANGED); });
+  }
+};
+
+QString field_text (MqLineEdit *e)
+{
+  if (QLineEdit *l = e->line ()) return l->text ();
+  if (QPlainTextEdit *t = e->multi ()) return t->toPlainText ();
+  return QString ();
+}
 
 /* UTF-8 byte offsets and QString positions */
 int to_qpos (const QString &s, int bytes)
@@ -114,7 +140,7 @@ void apply_clip (MqLineEdit *e)
 
 extern "C" {
 
-MqLineEdit *mq_line_edit_new (Display *, Window parent)
+static MqLineEdit *field_new (Window parent, bool multi)
 {
   mq_ensure_app ();
   QWidget *pw = mq_window_qwidget (parent);
@@ -123,10 +149,14 @@ MqLineEdit *mq_line_edit_new (Display *, Window parent)
   auto *e = new MqLineEdit;
   e->parent = parent;
   e->id = next_id++;
-  e->w = new Edit (e, pw);
+  if (multi) e->w = new Text (e, pw);
+  else e->w = new Edit (e, pw);
   e->w->hide ();
   return e;
 }
+
+MqLineEdit *mq_line_edit_new (Display *, Window parent) { return field_new (parent, false); }
+MqLineEdit *mq_text_edit_new (Display *, Window parent) { return field_new (parent, true); }
 
 void mq_line_edit_destroy (MqLineEdit *e)
 {
@@ -179,33 +209,41 @@ void mq_line_edit_set_flags (MqLineEdit *e, int flags)
   if (!e || !e->w || flags == e->flags) return;
   int was = e->flags;
   e->flags = flags;
-  Edit *w = e->w;
-  w->setReadOnly (flags & MQ_EDIT_READONLY);
-  w->setEchoMode (flags & MQ_EDIT_PASSWORD ? QLineEdit::Password : QLineEdit::Normal);
+  QWidget *w = e->w;
   w->setEnabled (!(flags & MQ_EDIT_DISABLED));
-  w->setFrame (!(flags & MQ_EDIT_NO_FRAME));
-  w->setAlignment ((flags & MQ_EDIT_RIGHT ? Qt::AlignRight : flags & MQ_EDIT_CENTER ? Qt::AlignHCenter : Qt::AlignLeft)
-                   | Qt::AlignVCenter);
   if ((was ^ flags) & MQ_EDIT_MONOSPACE) {
     QFont f = flags & MQ_EDIT_MONOSPACE ? QFontDatabase::systemFont (QFontDatabase::FixedFont) : QApplication::font (w);
     if (w->font ().pixelSize () > 0) f.setPixelSize (w->font ().pixelSize ());
     w->setFont (f);
   }
+  if (QPlainTextEdit *t = e->multi ()) {
+    t->setReadOnly (flags & MQ_EDIT_READONLY);
+    t->setFrameShape (flags & MQ_EDIT_NO_FRAME ? QFrame::NoFrame : QFrame::StyledPanel);
+    t->setLineWrapMode (flags & MQ_EDIT_WRAP ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    if (flags & MQ_EDIT_TABS) t->setTabStopDistance (t->fontMetrics ().horizontalAdvance (QLatin1Char (' ')) * 8);
+    return;
+  }
+  QLineEdit *l = e->line ();
+  l->setReadOnly (flags & MQ_EDIT_READONLY);
+  l->setEchoMode (flags & MQ_EDIT_PASSWORD ? QLineEdit::Password : QLineEdit::Normal);
+  l->setFrame (!(flags & MQ_EDIT_NO_FRAME));
+  l->setAlignment ((flags & MQ_EDIT_RIGHT ? Qt::AlignRight : flags & MQ_EDIT_CENTER ? Qt::AlignHCenter : Qt::AlignLeft)
+                   | Qt::AlignVCenter);
   if ((was ^ flags) & (MQ_EDIT_INTEGER | MQ_EDIT_FLOAT)) {
-    delete w->validator ();
+    delete l->validator ();
     if (flags & MQ_EDIT_INTEGER)
-      w->setValidator (new QRegularExpressionValidator (QRegularExpression (QStringLiteral ("[+-]?(0[xX][0-9a-fA-F]*|[0-9]*)")), w));
+      l->setValidator (new QRegularExpressionValidator (QRegularExpression (QStringLiteral ("[+-]?(0[xX][0-9a-fA-F]*|[0-9]*)")), l));
     else if (flags & MQ_EDIT_FLOAT)
-      w->setValidator (new QRegularExpressionValidator (
-        QRegularExpression (QStringLiteral ("[+-]?[0-9]*\\.?[0-9]*([eE][+-]?[0-9]*)?")), w));
+      l->setValidator (new QRegularExpressionValidator (
+        QRegularExpression (QStringLiteral ("[+-]?[0-9]*\\.?[0-9]*([eE][+-]?[0-9]*)?")), l));
     else
-      w->setValidator (nullptr);
+      l->setValidator (nullptr);
   }
 }
 
 void mq_line_edit_set_max_length (MqLineEdit *e, int chars)
 {
-  if (e && e->w) e->w->setMaxLength (chars > 0 ? chars : 32767);
+  if (e && e->line ()) e->line ()->setMaxLength (chars > 0 ? chars : 32767);
 }
 
 void mq_line_edit_set_font_size (MqLineEdit *e, int pixels)
@@ -229,37 +267,56 @@ void mq_line_edit_set_text (MqLineEdit *e, const char *utf8)
 {
   if (!e || !e->w) return;
   QString t = QString::fromUtf8 (utf8 ? utf8 : "");
-  if (t == e->w->text ()) return;
+  if (t == field_text (e)) return;
   e->quiet = true;
-  e->w->setText (t);
+  if (QLineEdit *l = e->line ()) l->setText (t);
+  else e->multi ()->setPlainText (t);
   e->quiet = false;
 }
 
 char *mq_line_edit_text (MqLineEdit *e)
 {
-  QByteArray u = e && e->w ? e->w->text ().toUtf8 () : QByteArray ();
+  QByteArray u = e && e->w ? field_text (e).toUtf8 () : QByteArray ();
   return strdup (u.constData ());
 }
 
 void mq_line_edit_set_selection (MqLineEdit *e, int cursor, int anchor)
 {
   if (!e || !e->w) return;
-  QString t = e->w->text ();
+  QString t = field_text (e);
   int c = to_qpos (t, cursor), a = to_qpos (t, anchor);
-  if (c == a) { e->w->deselect (); e->w->setCursorPosition (c); return; }
+  if (QPlainTextEdit *m = e->multi ()) {
+    QTextCursor tc = m->textCursor ();
+    tc.setPosition (a);
+    tc.setPosition (c, QTextCursor::KeepAnchor);
+    e->quiet = true;
+    m->setTextCursor (tc);
+    m->ensureCursorVisible ();
+    e->quiet = false;
+    return;
+  }
+  QLineEdit *l = e->line ();
+  if (c == a) { l->deselect (); l->setCursorPosition (c); return; }
   /* setSelection (start, length): the cursor ends at start + length */
-  e->w->setSelection (a, c - a);
+  l->setSelection (a, c - a);
 }
 
 void mq_line_edit_selection (MqLineEdit *e, int *cursor, int *anchor)
 {
   int c = 0, a = 0;
   if (e && e->w) {
-    QString t = e->w->text ();
-    int qc = e->w->cursorPosition (), qa = qc;
-    if (e->w->hasSelectedText ()) {
-      int s = e->w->selectionStart (), n = e->w->selectionLength ();
-      qa = qc == s ? s + n : s;
+    QString t = field_text (e);
+    int qc = 0, qa = 0;
+    if (QPlainTextEdit *m = e->multi ()) {
+      qc = m->textCursor ().position ();
+      qa = m->textCursor ().anchor ();
+    } else {
+      QLineEdit *l = e->line ();
+      qc = qa = l->cursorPosition ();
+      if (l->hasSelectedText ()) {
+        int s = l->selectionStart (), n = l->selectionLength ();
+        qa = qc == s ? s + n : s;
+      }
     }
     c = to_bytes (t, qc);
     a = to_bytes (t, qa);

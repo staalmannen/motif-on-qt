@@ -116,6 +116,12 @@ static void send_keys (QWidget *target, const QKeySequence &seq)
       QChar c (k);
       text = (kc.keyboardModifiers () & Qt::ShiftModifier) ? c.toUpper () : c.toLower ();
     }
+    /* what a keyboard sends with these */
+    if (!(kc.keyboardModifiers () & (Qt::ControlModifier | Qt::AltModifier))) {
+      if (k == Qt::Key_Tab) text = QStringLiteral ("\t");
+      else if (k == Qt::Key_Return || k == Qt::Key_Enter) text = QStringLiteral ("\r");
+      else if (k == Qt::Key_Escape) text = QString (QChar (0x1b));
+    }
     QWidget *t = QApplication::activePopupWidget () ? QApplication::activePopupWidget () : target;
     QKeyEvent press (MQ_QKeyPress, k, kc.keyboardModifiers (), text);
     QKeyEvent release (MQ_QKeyRelease, k, kc.keyboardModifiers (), text);

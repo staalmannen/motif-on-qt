@@ -1351,9 +1351,14 @@ int XDestroyWindow (Display * a0_, Window w)
  * its window data (musl crashes). Delete them first: atexit handlers run
  * last-registered first, so this one is registered once a platform window
  * exists. */
+/* the program is exiting: Qt's statics may be gone (mq_widgets.cpp's
+ * fields skip their focus-out handling) */
+bool mq_exiting = false;
+
 static void xwindows_at_exit ()
 {
   if (!qApp) return;
+  mq_exiting = true;
   QCoreApplication::sendPostedEvents (nullptr, QEvent::DeferredDelete);
   for (QWidget *tl : QApplication::topLevelWidgets ())
     if (MqXWindow::of (tl)) delete tl;

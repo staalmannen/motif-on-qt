@@ -48,8 +48,9 @@ quit"` (see docs/testing.md).
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h)
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
-  FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit
-  inside an X window, reporting back as ClientMessages)
+  FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit or
+  plain text edit inside an X window, reporting back as ClientMessages
+  or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
 ## Conventions

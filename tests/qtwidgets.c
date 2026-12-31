@@ -32,7 +32,7 @@ static void pump (Display *dpy, int ms, MqLineEdit *ed)
         x_focus_out++;
       } else if (e.type == KeyPress) {
         KeySym k = XLookupKeysym (&e.xkey, 0);
-        if (k == 0xff09) tab_keys++;
+        if (k == 0xff09 || k == 0xfe20) tab_keys++;
         if (k == 0xff0d) return_keys++;
       }
     }
@@ -44,7 +44,7 @@ static void pump (Display *dpy, int ms, MqLineEdit *ed)
 int main (void)
 {
   /* the script types into whatever has the focus: the field, once focused */
-  setenv ("MOTIFQT_SCRIPT", "wait 600; key a; key b; key Tab; key Return; wait 1200; key c", 1);
+  setenv ("MOTIFQT_SCRIPT", "wait 600; key a; key b; key Tab; key Return; wait 1200; key c; wait 900; key Return; key y; key Tab; wait 100; key Shift+Tab", 1);
   Display *dpy = XOpenDisplay (NULL);
   CHECK (dpy);
   Window w = XCreateSimpleWindow (dpy, DefaultRootWindow (dpy), 0, 0, 300, 200, 0, 0, 0xffffff);
@@ -105,6 +105,31 @@ int main (void)
   CHECK (!strcmp (t, "c") && notified == 1 && changed == changed_before);
   free (t);
   mq_line_edit_destroy (ed2);
+
+  /* a multi-line field: Return types a new line, Tab a tab (with
+   * MQ_EDIT_TABS), Shift+Tab goes on to the window */
+  MqLineEdit *ed3 = mq_text_edit_new (dpy, w);
+  CHECK (ed3);
+  mq_line_edit_set_geometry (ed3, 10, 90, 200, 80);
+  mq_line_edit_set_flags (ed3, MQ_EDIT_TABS);
+  mq_line_edit_set_visible (ed3, 1);
+  mq_line_edit_set_text (ed3, "one\ntw\xc3\xb6");
+  mq_line_edit_set_selection (ed3, 8, 4);
+  mq_line_edit_selection (ed3, &c, &a);
+  CHECK (c == 8 && a == 4);
+  mq_line_edit_set_selection (ed3, 8, 8);
+  notified = 0;
+  mq_line_edit_set_notify (ed3, notify_cb, &notified);
+  mq_line_edit_focus (ed3);
+  int tabs_before = tab_keys;
+  pump (dpy, 1200, ed);
+  t = mq_line_edit_text (ed3);
+  printf ("multi-line \"%s\" notified %d shift-tab %d\n", t, notified, tab_keys - tabs_before);
+  CHECK (!strcmp (t, "one\ntw\xc3\xb6\ny\t"));
+  CHECK (notified == 3);
+  CHECK (tab_keys - tabs_before == 1);
+  free (t);
+  mq_line_edit_destroy (ed3);
 
   /* validators */
   mq_line_edit_set_flags (ed, MQ_EDIT_INTEGER);
