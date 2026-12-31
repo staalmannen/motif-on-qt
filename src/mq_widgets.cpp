@@ -5,6 +5,9 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QImage>
+#include <QIcon>
+#include <QPixmap>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
@@ -383,6 +386,7 @@ struct MqList {
   QVector<int> flags;
   QVector<long> colors;
   QVector<int> scales;
+  QVector<const unsigned int *> icons;
 };
 
 namespace {
@@ -547,7 +551,9 @@ void mq_list_set_geometry (MqList *l, int x, int y, int width, int height)
 
 void mq_list_set_visible (MqList *l, int visible)
 {
-  if (l && l->w && l->w->isVisible () != !!visible) l->w->setVisible (visible);
+  if (!l || !l->w || l->w->isVisible () == !!visible) return;
+  l->w->setVisible (visible);
+  if (visible) l->w->raise ();   /* above the toolkit's own child windows (scroll bars) */
 }
 
 void mq_list_set_name (MqList *l, const char *name)
@@ -595,7 +601,8 @@ void mq_list_set_items (MqList *l, const MqListItem *items, int n)
     l->flags.resize (n);
     l->colors.resize (n);
     l->scales.resize (n);
-    for (int i = 0; i < n; i++) l->flags[i] = -1;   /* refresh all */
+    l->icons.resize (n);
+    for (int i = 0; i < n; i++) { l->flags[i] = -1; l->icons[i] = nullptr; }   /* refresh all */
   }
   QFont base = w->font ();
   for (int i = 0; i < n; i++) {
@@ -610,6 +617,17 @@ void mq_list_set_items (MqList *l, const MqListItem *items, int n)
       l->colors[i] = items[i].color;
       l->scales[i] = items[i].scale;
       apply_item (it, base, items[i].flags, items[i].color, items[i].scale);
+    }
+    if (items[i].icon != l->icons[i] || (l->flags[i] == items[i].flags && !items[i].icon && !it->icon ().isNull ())) {
+      l->icons[i] = items[i].icon;
+      if (items[i].icon && items[i].icon_width > 0 && items[i].icon_height > 0) {
+        QImage img ((const uchar *) items[i].icon, items[i].icon_width, items[i].icon_height, QImage::Format_ARGB32);
+        it->setIcon (QIcon (QPixmap::fromImage (img.copy ())));
+        if (w->iconSize ().height () < items[i].icon_height || w->iconSize ().width () < items[i].icon_width)
+          w->setIconSize (QSize (qMax (w->iconSize ().width (), items[i].icon_width),
+                                 qMax (w->iconSize ().height (), items[i].icon_height)));
+      } else
+        it->setIcon (QIcon ());
     }
   }
   if (same_count && top >= 0) mq_list_set_top (l, top);

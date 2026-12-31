@@ -122,6 +122,9 @@ typedef struct {
   int flags;          /* MQ_ITEM_* */
   long color;         /* 0xRRGGBB, or -1 for the style's text colour */
   int scale;          /* font size in percent of the list's (0: 100) */
+  const unsigned int *icon;   /* ARGB pixels, or NULL; the same pointer is */
+  int icon_width,             /* taken to be the same picture (keep it alive */
+      icon_height;            /* while the list may show it) */
 } MqListItem;
 
 enum {

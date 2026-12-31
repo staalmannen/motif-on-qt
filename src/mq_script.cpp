@@ -6,7 +6,7 @@
  *   wait <ms>                      pause
  *   key [<widget>] <keys>          key presses (QKeySequence syntax: n, Ctrl+Q, PgDown)
  *   click <widget> [1|2|3] [x y]   press and release a mouse button
- *   click <list> row <n> [double]  click row n (from 0) of a Qt list view
+ *   click <list> row <n> [double] [ctrl] [shift]  click row n (from 0) of a Qt list view
  *   drag <widget> x1 y1 x2 y2      drag with button 1 held
  *   type <widget> <text>           type text
  *   dialog [<answer>]              answer the open Qt dialog (mq_dialogs.h):
@@ -201,11 +201,13 @@ static void run_step (QStringList &steps)
       QWidget *vp = v->viewport ();
       QPointF pos = v->visualRect (i).center ();
       QPointF global = vp->mapToGlobal (pos);
-      bool twice = a.value (3) == "double";
+      bool twice = a.mid (3).contains ("double");
+      Qt::KeyboardModifiers mods = (a.mid (3).contains ("ctrl") ? Qt::ControlModifier : Qt::NoModifier)
+                                   | (a.mid (3).contains ("shift") ? Qt::ShiftModifier : Qt::NoModifier);
       for (int n = 0; n < (twice ? 2 : 1); n++) {
         QMouseEvent press (n ? QEvent::MouseButtonDblClick : QEvent::MouseButtonPress, pos, global, Qt::LeftButton,
-                           Qt::LeftButton, Qt::NoModifier);
-        QMouseEvent release (QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                           Qt::LeftButton, mods);
+        QMouseEvent release (QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton, mods);
         QApplication::sendEvent (vp, &press);
         QApplication::sendEvent (vp, &release);
       }
