@@ -51,14 +51,17 @@ quit"` (see docs/testing.md).
   bitmap fonts for the OPEN LOOK glyph font; `src/xview_qt/` whole-file
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
-  `libxview/panel/p_txt.c` text items as Qt line edits;
+  `libxview/panel/p_txt.c` text items as Qt line edits, `p_list.c`
+  scrolling lists as Qt list views;
+  `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
+  txt_once.c) text subwindows as Qt plain text edits;
   `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
   message boxes, `libxview/file_chooser/file_chsr.c` the file chooser as
   Qt's file dialog (mq_dialogs.h)
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
   FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
-  plain text edit or list view inside an X window, reporting back as
+  plain text edit, list or tree view inside an X window, reporting back as
   ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 

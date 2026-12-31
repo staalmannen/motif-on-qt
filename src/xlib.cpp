@@ -1369,7 +1369,10 @@ int XDestroyWindow (Display * a0_, Window w)
 { MQ_FWD (XDestroyWindow, a0_, a0_, w);
   auto it = drawables ().find (w);
   if (it == drawables ().end ()) return 0;
-  if (!it->widget && it->qw) it->qw->deleteLater ();
+  /* hidden now: the deferred delete waits for a Qt event loop, which
+   * toolkits running their own loop (XView, XForms) may never return to
+   * (a destroyed XView scroll bar stayed on screen) */
+  if (!it->widget && it->qw) { it->qw->hide (); it->qw->deleteLater (); }
   drawables ().erase (it);
   return 1;
 }

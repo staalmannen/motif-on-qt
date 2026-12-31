@@ -32,9 +32,10 @@ pixels stay on the root window).
   shot out.png; quit"` - steps: `wait <ms>`, `key [<widget>] <keys>`
   (QKeySequence syntax), `click <widget> [button] [x y]` (`click screen
   <button> x y` clicks whatever window is there, for toolkits that draw
-  their own widgets), `click <list> row <n> [double] [ctrl] [shift]`
-  (row n, from 0, of a Qt list view - the toolkits' list boxes of
-  `include/mq_widgets.h`), `popup [<item/path>]` (chooses in the open Qt popup
+  their own widgets), `click <list> row <n> [double] [ctrl] [shift] [arrow]`
+  (row n, from 0, of a Qt list or tree view - the toolkits' list boxes
+  and trees of `include/mq_widgets.h`; a tree's rows count as shown,
+  `arrow` clicks the row's open / close arrow), `popup [<item/path>]` (chooses in the open Qt popup
   menu of `include/mq_menus.h`, FOX's and FLTK's; no path closes it),
   `pointer x y` (moves the pointer to x y on the screen: over the open
   menu, onto a menu bar's other title, or onto a window, which the window
