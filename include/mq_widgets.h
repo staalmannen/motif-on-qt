@@ -129,7 +129,10 @@ enum {
   MQ_LIST_DRAGGED = 2,    /* the pointer, button held, moved onto row */
   MQ_LIST_RELEASED = 3,   /* button 1 went up over row */
   MQ_LIST_ACTIVATED = 4,  /* row was double-clicked */
-  MQ_LIST_SCROLLED = 5    /* the user scrolled: row is the top row now */
+  MQ_LIST_SCROLLED = 5,   /* the user scrolled: row is the top row now */
+  MQ_LIST_WHAT_MASK = 0xff,
+  MQ_LIST_SHIFT = 1 << 8, /* or'ed into what: modifiers held at a click */
+  MQ_LIST_CTRL = 1 << 9
 };
 
 MqList *mq_list_new (Display *dpy, Window parent);

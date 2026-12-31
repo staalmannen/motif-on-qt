@@ -2557,7 +2557,7 @@ xfq_list_other( FL_OBJECT * obj )
 
     if ( ! d || ! d->n_ev )
         return ret;
-    what = d->ev[ 0 ][ 0 ];
+    what = d->ev[ 0 ][ 0 ] & MQ_LIST_WHAT_MASK;
     row = d->ev[ 0 ][ 1 ];
     memmove( d->ev, d->ev + 1, --d->n_ev * sizeof d->ev[ 0 ] );
 

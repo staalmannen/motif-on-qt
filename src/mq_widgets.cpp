@@ -391,6 +391,10 @@ void list_notify (MqList *l, int what, int row)
 {
   if (l->notify && !l->quiet) l->notify (l, what, row, l->data);
 }
+int list_mods (QMouseEvent *e)
+{
+  return (e->modifiers () & Qt::ShiftModifier ? MQ_LIST_SHIFT : 0) | (e->modifiers () & Qt::ControlModifier ? MQ_LIST_CTRL : 0);
+}
 
 const int SepRole = Qt::UserRole + 1;
 
@@ -441,7 +445,7 @@ protected:
     if (e->button () != Qt::LeftButton) { e->ignore (); return; }
     held = true;
     last = row_at (e->position ().toPoint ());
-    list_notify (rec, MQ_LIST_PRESSED, last);
+    list_notify (rec, MQ_LIST_PRESSED | list_mods (e), last);
   }
   void mouseMoveEvent (QMouseEvent *e) override
   {
@@ -465,7 +469,7 @@ protected:
     if (e->button () != Qt::LeftButton) return;
     held = true;
     last = row_at (e->position ().toPoint ());
-    list_notify (rec, MQ_LIST_PRESSED, last);
+    list_notify (rec, MQ_LIST_PRESSED | list_mods (e), last);
     if (last >= 0) list_notify (rec, MQ_LIST_ACTIVATED, last);
   }
 };
