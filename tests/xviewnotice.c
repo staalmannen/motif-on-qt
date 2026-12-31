@@ -32,6 +32,7 @@ static Notify_value ask (Notify_client c, int w)
 int main (int argc, char **argv)
 {
   setenv ("MOTIFQT_SCRIPT", "wait 1200; key Tab; wait 100; key space; wait 800; key Return", 0);
+  alarm (25);
   xv_init (XV_INIT_ARGC_PTR_ARGV, &argc, argv, NULL);
   frame = xv_create (XV_NULL, FRAME, FRAME_LABEL, "notices", XV_WIDTH, 200, XV_HEIGHT, 100, NULL);
   static struct itimerval t = {{0,0},{0,600000}};

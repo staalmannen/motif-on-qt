@@ -30,8 +30,17 @@ static void program_sets (XtPointer p, XtIntervalId *id)
   XawTextSetInsertionPoint (line, 3);
 }
 
-static void focus_line (XtPointer p, XtIntervalId *id) { XtSetKeyboardFocus (form, line); }
-static void focus_ro (XtPointer p, XtIntervalId *id) { XtSetKeyboardFocus (form, ro); }
+/* focus moves on as the test progresses (not by the clock: the script
+ * starts when the event loop runs, a varying time after these timers) */
+static XtAppContext app;
+static void check (XtPointer p, XtIntervalId *id);
+static void step (XtPointer p, XtIntervalId *id)
+{
+  static int stage;
+  if (stage == 0 && !strcmp (text_of (big), "hix\ny")) { XtSetKeyboardFocus (form, line); stage = 1; }
+  else if (stage == 1 && dones == 1) { XtSetKeyboardFocus (form, ro); stage = 2; XtAppAddTimeOut (app, 900, check, NULL); }
+  if (stage < 2) XtAppAddTimeOut (app, 50, step, NULL);
+}
 
 static void check (XtPointer p, XtIntervalId *id)
 {
@@ -50,7 +59,6 @@ int main (int argc, char **argv)
 {
   setenv ("MOTIFQT_SCRIPT", "wait 700; key x; wait 50; key Return; wait 50; key y; wait 600; "
           "key Ctrl+A; wait 100; key Shift+Q; wait 50; key Return; wait 500; key z", 0);
-  XtAppContext app;
   Widget top = XtVaAppInitialize (&app, "XawText", NULL, 0, &argc, argv, NULL, NULL);
   static XtActionsRec actions[] = { { "done", done } };
   XtAppAddActions (app, actions, 1);
@@ -67,9 +75,7 @@ int main (int argc, char **argv)
   XtSetKeyboardFocus (form, big);
   XawTextSetInsertionPoint (big, 2);
   XtAppAddTimeOut (app, 400, program_sets, NULL);
-  XtAppAddTimeOut (app, 1000, focus_line, NULL);
-  XtAppAddTimeOut (app, 1500, focus_ro, NULL);
-  XtAppAddTimeOut (app, 2300, check, NULL);
+  XtAppAddTimeOut (app, 50, step, NULL);
   XtAppMainLoop (app);
   return 0;
 }

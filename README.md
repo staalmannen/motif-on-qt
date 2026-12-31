@@ -179,6 +179,11 @@ Notices that wait for an answer (`notice_prompt`, screen-locking and
 and buttons, the default button on Return, the button's value returned,
 `NOTICE_STATUS` set and the event proc called as XView does. Notices that
 do not block stay XView's own windows (the program may take them down).
+Its file chooser (`FILE_CHOOSER`, which `textedit`'s Open, Save and
+Include use) is Qt's file dialog: XView's own checks (read and write
+permission, overwrite confirmation) and the program's notify proc still
+run, a notify proc refusing the file shows the dialog again, and
+`FILE_CHOOSER_DIRECTORY` follows the chosen folder.
 XView's `pin_menu` example's menu, with its pushpin:
 ![](docs/screenshots/xview-menu-qt.png)
 Here are XView's own `choices` example and its `textedit` client: real
