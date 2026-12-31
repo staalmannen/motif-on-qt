@@ -77,6 +77,12 @@ if (MQ_BUILD_XVIEW)
   set_tests_properties (xview_test PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIFQT_AUTOQUIT=20000;MOTIFQT_SCRIPT=wait 500\\;click Quit"
     TIMEOUT 10)
+  # text items as Qt line edits (src/xview_qt/libxview/panel/p_txt.c)
+  motif_program (xviewtext_test ${CMAKE_SOURCE_DIR}/tests/xviewtext.c)
+  target_include_directories (xviewtext_test PRIVATE ${CMAKE_BINARY_DIR}/xview-include ${TIRPC_INCLUDE_DIRS})
+  target_link_libraries (xviewtext_test PRIVATE xview olgx)
+  add_dependencies (xviewtext_test motif-on-qt-xview)
+  set_tests_properties (xviewtext_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 endif ()
 target_link_libraries (xforms_hello PRIVATE forms)
 # XForms' popups and goodies on Qt's menus and dialogs (src/xforms_qt/)

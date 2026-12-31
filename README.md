@@ -161,6 +161,9 @@ before), in Qt's window colour; its menus as Qt's menus (frame, items, highlight
 sub-menu arrows, pushpins as tool buttons), and text field scroll buttons,
 drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
 whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
+Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
+XView keeps the value, keyboard focus and notify procs (Return and Tab
+still go to it), and a `PANEL_ALL` notify proc can still refuse a character.
 XView's `pin_menu` example's menu, with its pushpin:
 ![](docs/screenshots/xview-menu-qt.png)
 Here are XView's own `choices` example and its `textedit` client: real

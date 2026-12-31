@@ -249,6 +249,7 @@ struct DrawableRec {
   QHash<Atom, XSizeHints> size_hints;   /* XSetWMSizeHints for other properties (WM_ZOOM_HINTS) */
   long event_mask = 0;           /* XSelectInput (windows a program created) */
   bool delete_protocol = false;  /* WM_DELETE_WINDOW in XSetWMProtocols */
+  bool take_focus_protocol = false;  /* WM_TAKE_FOCUS (XView: the client moves the focus) */
   int border_width = 0;          /* X window border (child windows: drawn by the parent) */
   unsigned long border_pixel = 0;
 };
@@ -992,7 +993,7 @@ char *XGetAtomName (Display * a0_, Atom atom)
  * exposures; ConfigureNotify, MapNotify, UnmapNotify; a close request is
  * WM_DELETE_WINDOW where the program asked for it. Programs that read
  * events with XNextEvent (XForms and plain Xlib programs) need these. */
-static Atom s_wm_protocols, s_wm_delete_window;
+static Atom s_wm_protocols, s_wm_delete_window, s_wm_take_focus;
 
 /* Passive grabs (XGrabKey, XGrabButton): a key or button pressed in a
  * window or its subwindows goes to the outermost window that grabbed it,
@@ -1181,7 +1182,17 @@ protected:
     update ();
   }
   void moveEvent (QMoveEvent *) override { if (isWindow ()) structure (ConfigureNotify); else border_changed (); }
-  void showEvent (QShowEvent *) override { exposed = false; structure (MapNotify); }
+  void showEvent (QShowEvent *) override
+  {
+    exposed = false;
+    structure (MapNotify);
+    /* no window manager on the offscreen platform: activate a mapped
+     * top-level window as one would (XView frames wait for WM_TAKE_FOCUS) */
+    if (isWindow () && !testAttribute (Qt::WA_ShowWithoutActivating)
+        && !(windowFlags () & (Qt::ToolTip | Qt::Popup) & ~Qt::Window)
+        && QGuiApplication::platformName () == QLatin1String ("offscreen"))
+      QTimer::singleShot (0, this, [this] () { if (isVisible ()) activateWindow (); });
+  }
   void hideEvent (QHideEvent *) override { structure (UnmapNotify); }
   void closeEvent (QCloseEvent *ce) override
   {
@@ -1194,6 +1205,23 @@ protected:
     xe.xclient.message_type = s_wm_protocols;
     xe.xclient.format = 32;
     xe.xclient.data.l[0] = s_wm_delete_window;
+    xe.xclient.data.l[1] = CurrentTime;
+    queue (xe);
+  }
+  /* a window manager offers WM_TAKE_FOCUS clients the focus when their
+   * window is activated: they set it on a window inside (XView's panels) */
+  void changeEvent (QEvent *ce) override
+  {
+    QWidget::changeEvent (ce);
+    if (ce->type () != QEvent::ActivationChange || !isWindow () || !isActiveWindow ()) return;
+    auto it = drawables ().constFind (id);
+    if (it == drawables ().constEnd () || !it->take_focus_protocol || !s_wm_take_focus) return;
+    XEvent xe;
+    memset (&xe, 0, sizeof xe);
+    xe.xclient.type = ClientMessage;
+    xe.xclient.message_type = s_wm_protocols;
+    xe.xclient.format = 32;
+    xe.xclient.data.l[0] = s_wm_take_focus;
     xe.xclient.data.l[1] = CurrentTime;
     queue (xe);
   }
@@ -1305,6 +1333,7 @@ static Window create_window (Window parent, int x, int y, unsigned int w, unsign
   if (!s_wm_protocols) {
     s_wm_protocols = XInternAtom (mq_display, "WM_PROTOCOLS", False);
     s_wm_delete_window = XInternAtom (mq_display, "WM_DELETE_WINDOW", False);
+    s_wm_take_focus = XInternAtom (mq_display, "WM_TAKE_FOCUS", False);
   }
   Window id = alloc_id ();
   DrawableRec &r = drawables ()[id];
@@ -1642,9 +1671,13 @@ Status XSetWMProtocols (Display * a0_, Window w, Atom *protocols, int n)
 { MQ_FWD (XSetWMProtocols, a0_, a0_, w, protocols, n);
   auto it = drawables ().find (w);
   if (it == drawables ().end ()) return 1;
-  it->delete_protocol = false;
+  it->delete_protocol = it->take_focus_protocol = false;
   Atom del = XInternAtom (a0_, "WM_DELETE_WINDOW", False);
-  for (int i = 0; i < n; i++) if (protocols[i] == del) it->delete_protocol = true;
+  Atom take = XInternAtom (a0_, "WM_TAKE_FOCUS", False);
+  for (int i = 0; i < n; i++) {
+    if (protocols[i] == del) it->delete_protocol = true;
+    if (protocols[i] == take) it->take_focus_protocol = true;
+  }
   return 1;
 }
 int XSetTransientForHint (Display * a0_, Window w, Window owner)
@@ -2004,6 +2037,18 @@ int XChangeProperty (Display * a0_, Window w, Atom property, Atom a3_, int forma
   if (mode == PropModeReplace) v.data = QByteArray ((const char *) data, bytes);
   else if (mode == PropModeAppend) v.data.append ((const char *) data, bytes);
   else v.data.prepend ((const char *) data, bytes);
+  /* WM_PROTOCOLS set as a property (XView) works as XSetWMProtocols does */
+  if (format == 32 && property == XInternAtom (a0_, "WM_PROTOCOLS", False)) {
+    DrawableRec &r = drawables ()[w];
+    Atom del = XInternAtom (a0_, "WM_DELETE_WINDOW", False);
+    Atom take = XInternAtom (a0_, "WM_TAKE_FOCUS", False);
+    const long *atoms = (const long *) v.data.constData ();
+    r.delete_protocol = r.take_focus_protocol = false;
+    for (int i = 0; i < (int) (v.data.size () / sizeof (long)); i++) {
+      if ((Atom) atoms[i] == del) r.delete_protocol = true;
+      if ((Atom) atoms[i] == take) r.take_focus_protocol = true;
+    }
+  }
   return 1;
 }
 

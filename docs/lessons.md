@@ -425,3 +425,13 @@ Things that cost time once; check here before debugging something similar.
 - Widgets destroyed by the at-exit handler run after Qt's own statics are
   gone: QPlainTextEdit's focus-out handling then crashes in text layout.
   mq_widgets.cpp's fields skip it once `mq_exiting` is set.
+- XView frames set WM_HINTS input False and WM_PROTOCOLS (as a property,
+  not with XSetWMProtocols) with WM_TAKE_FOCUS: they move the keyboard
+  focus to a panel themselves, but only when a window manager sends
+  WM_TAKE_FOCUS. Without it XView text items could not be typed into at
+  all. Our Xlib sends it when the top-level window is activated, and on
+  the offscreen platform (no window manager) activates mapped top-level
+  windows as a window manager would.
+- XView text items: keep Qt's notifications out of Qt's event handling
+  (a notifier itimer picks them up); xv_set from inside XPending re-enters
+  XView.
