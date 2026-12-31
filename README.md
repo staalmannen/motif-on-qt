@@ -148,6 +148,13 @@ windows, tooltips and dialogs where Qt's take their place (the file
 selector keeps its own when a program attaches it to a form or adds
 buttons of its own, the choice box when it has more than three
 choices); the genuine sources stay as they are.
+Its input fields are Qt line edits and text edits, and its browsers Qt
+list views: XForms keeps the lines, their selection and the top line;
+the list shows the lines as XForms formats them (bold, italic, fixed,
+sizes, colours, centred, underlined, separators, lines that cannot be
+selected greyed) with Qt's scroll bars, and a click selects by XForms'
+own rules for hold, select, multi and deselectable browsers, with its
+callbacks, double-click callback and scroll callbacks.
 
 XForms' form designer, fdesign, comes along (installed in motif-on-qt's
 libdir, and on PATH under `motif-on-qt-env`): builds that run

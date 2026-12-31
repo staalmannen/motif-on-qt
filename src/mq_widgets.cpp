@@ -4,6 +4,11 @@
 #include <QFontDatabase>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QScrollBar>
+#include <QStyledItemDelegate>
 #include <QPlainTextEdit>
 #include <QTextCursor>
 #include <QPointer>
@@ -362,5 +367,265 @@ void mq_line_edit_unfocus (MqLineEdit *e)
 }
 
 int mq_line_edit_has_focus (MqLineEdit *e) { return e && e->w && e->w->hasFocus (); }
+
+}  // extern "C"
+
+/* ---- MqList: a Qt list view showing a toolkit's list box ---- */
+
+struct MqList {
+  QPointer<QListWidget> w;
+  Window parent = None;
+  QRect geometry;
+  bool quiet = false;
+  MqListNotify notify = nullptr;
+  void *data = nullptr;
+  QVector<QByteArray> texts;
+  QVector<int> flags;
+  QVector<long> colors;
+  QVector<int> scales;
+};
+
+namespace {
+
+void list_notify (MqList *l, int what, int row)
+{
+  if (l->notify && !l->quiet) l->notify (l, what, row, l->data);
+}
+
+const int SepRole = Qt::UserRole + 1;
+
+class SepDelegate : public QStyledItemDelegate {
+public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void paint (QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override
+  {
+    if (!i.data (SepRole).toBool ()) { QStyledItemDelegate::paint (p, o, i); return; }
+    int y = o.rect.center ().y ();
+    p->save ();
+    p->setPen (o.palette.color (QPalette::Mid));
+    p->drawLine (o.rect.left () + 2, y, o.rect.right () - 2, y);
+    p->restore ();
+  }
+  QSize sizeHint (const QStyleOptionViewItem &o, const QModelIndex &i) const override
+  {
+    QSize s = QStyledItemDelegate::sizeHint (o, i);
+    if (i.data (SepRole).toBool ()) s.setHeight (qMax (4, o.fontMetrics.height () / 2));
+    return s;
+  }
+};
+
+class List : public QListWidget {
+public:
+  MqList *rec;
+  bool held = false;
+  int last = -1;
+  List (MqList *r, QWidget *parent) : QListWidget (parent), rec (r)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setSelectionMode (QAbstractItemView::MultiSelection);
+    setItemDelegate (new SepDelegate (this));
+    setHorizontalScrollMode (QAbstractItemView::ScrollPerPixel);
+    setVerticalScrollMode (QAbstractItemView::ScrollPerItem);
+    connect (verticalScrollBar (), &QScrollBar::valueChanged, this,
+             [this] { if (!held) list_notify (rec, MQ_LIST_SCROLLED, mq_list_top (rec)); });
+  }
+  int row_at (const QPoint &p)
+  {
+    QModelIndex i = indexAt (QPoint (qBound (0, p.x (), viewport ()->width () - 1), p.y ()));
+    return i.isValid () ? i.row () : -1;
+  }
+protected:
+  /* the toolkit decides what a click selects: Qt only reports it */
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    if (e->button () != Qt::LeftButton) { e->ignore (); return; }
+    held = true;
+    last = row_at (e->position ().toPoint ());
+    list_notify (rec, MQ_LIST_PRESSED, last);
+  }
+  void mouseMoveEvent (QMouseEvent *e) override
+  {
+    if (!held) return;
+    QPoint p = e->position ().toPoint ();
+    /* above or below: scroll a row, as dragging out of a list does */
+    if (p.y () < 0 && last > 0) scrollToItem (item (last - 1));
+    else if (p.y () >= viewport ()->height () && last >= 0 && last + 1 < count ()) scrollToItem (item (last + 1));
+    int r = row_at (QPoint (p.x (), qBound (0, p.y (), viewport ()->height () - 1)));
+    if (r != last && r >= 0) { last = r; list_notify (rec, MQ_LIST_DRAGGED, r); }
+  }
+  void mouseReleaseEvent (QMouseEvent *e) override
+  {
+    if (e->button () != Qt::LeftButton || !held) return;
+    held = false;
+    list_notify (rec, MQ_LIST_RELEASED, last);
+    list_notify (rec, MQ_LIST_SCROLLED, mq_list_top (rec));
+  }
+  void mouseDoubleClickEvent (QMouseEvent *e) override
+  {
+    if (e->button () != Qt::LeftButton) return;
+    held = true;
+    last = row_at (e->position ().toPoint ());
+    list_notify (rec, MQ_LIST_PRESSED, last);
+    if (last >= 0) list_notify (rec, MQ_LIST_ACTIVATED, last);
+  }
+};
+
+void apply_item (QListWidgetItem *it, const QFont &base, int flags, long color, int scale)
+{
+  bool sep = flags & MQ_ITEM_SEPARATOR;
+  it->setData (SepRole, sep);
+  QFont f = flags & MQ_ITEM_MONOSPACE ? QFontDatabase::systemFont (QFontDatabase::FixedFont) : base;
+  if (flags & MQ_ITEM_MONOSPACE) {
+    if (base.pixelSize () > 0) f.setPixelSize (base.pixelSize ());
+    else f.setPointSizeF (base.pointSizeF ());
+  }
+  f.setBold (flags & MQ_ITEM_BOLD);
+  f.setItalic (flags & MQ_ITEM_ITALIC);
+  f.setUnderline (flags & MQ_ITEM_UNDERLINE);
+  if (scale > 0 && scale != 100) {
+    if (f.pixelSize () > 0) f.setPixelSize (qMax (1, f.pixelSize () * scale / 100));
+    else f.setPointSizeF (f.pointSizeF () * scale / 100.0);
+  }
+  it->setFont (f);
+  it->setTextAlignment ((flags & MQ_ITEM_CENTER ? Qt::AlignHCenter : flags & MQ_ITEM_RIGHT ? Qt::AlignRight : Qt::AlignLeft)
+                        | Qt::AlignVCenter);
+  if (color >= 0) it->setForeground (QColor ((color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff));
+  else it->setData (Qt::ForegroundRole, QVariant ());
+  Qt::ItemFlags f2 = Qt::ItemIsSelectable;
+  if (!(flags & MQ_ITEM_DISABLED) && !sep) f2 |= Qt::ItemIsEnabled;
+  it->setFlags (f2);
+  it->setSelected (flags & MQ_ITEM_SELECTED);
+}
+
+}  // namespace
+
+extern "C" {
+
+MqList *mq_list_new (Display *, Window parent)
+{
+  mq_ensure_app ();
+  QWidget *pw = mq_window_qwidget (parent);
+  if (!pw) return nullptr;
+  auto *l = new MqList;
+  l->parent = parent;
+  l->w = new List (l, pw);
+  l->w->hide ();
+  return l;
+}
+
+void mq_list_destroy (MqList *l)
+{
+  if (!l) return;
+  l->quiet = true;
+  if (l->w) delete l->w.data ();
+  delete l;
+}
+
+Window mq_list_parent (MqList *l) { return l ? l->parent : None; }
+
+void mq_list_set_notify (MqList *l, MqListNotify notify, void *data)
+{
+  if (!l) return;
+  l->notify = notify;
+  l->data = data;
+}
+
+void mq_list_set_geometry (MqList *l, int x, int y, int width, int height)
+{
+  if (!l || !l->w) return;
+  QRect g (x, y, qMax (1, width), qMax (1, height));
+  if (g == l->geometry) return;
+  l->geometry = g;
+  l->quiet = true;
+  l->w->setGeometry (g);
+  l->quiet = false;
+}
+
+void mq_list_set_visible (MqList *l, int visible)
+{
+  if (l && l->w && l->w->isVisible () != !!visible) l->w->setVisible (visible);
+}
+
+void mq_list_set_name (MqList *l, const char *name)
+{
+  if (l && l->w) l->w->setObjectName (QString::fromUtf8 (name ? name : ""));
+}
+
+void mq_list_set_enabled (MqList *l, int enabled)
+{
+  if (l && l->w) l->w->setEnabled (enabled);
+}
+
+void mq_list_set_font_size (MqList *l, int pixels)
+{
+  if (!l || !l->w) return;
+  QFont f = QApplication::font (l->w);
+  if (pixels > 0) f.setPixelSize (pixels);
+  if (f == l->w->font ()) return;
+  l->w->setFont (f);
+  for (int i = 0; i < l->w->count () && i < l->flags.size (); i++)
+    apply_item (l->w->item (i), f, l->flags[i], l->colors[i], l->scales[i]);
+}
+
+void mq_list_set_colors (MqList *l, long text, long background)
+{
+  if (!l || !l->w) return;
+  QPalette p = QApplication::palette (l->w);
+  if (text >= 0) p.setColor (QPalette::Text, QColor ((text >> 16) & 0xff, (text >> 8) & 0xff, text & 0xff));
+  if (background >= 0) p.setColor (QPalette::Base, QColor ((background >> 16) & 0xff, (background >> 8) & 0xff, background & 0xff));
+  if (p != l->w->palette ()) l->w->setPalette (p);
+}
+
+void mq_list_set_items (MqList *l, const MqListItem *items, int n)
+{
+  if (!l || !l->w) return;
+  QListWidget *w = l->w;
+  l->quiet = true;
+  int top = mq_list_top (l);
+  bool same_count = n == w->count ();
+  if (!same_count) {
+    /* rows kept as far as the texts agree, the rest replaced */
+    while (w->count () > n) delete w->takeItem (w->count () - 1);
+    while (w->count () < n) w->addItem (new QListWidgetItem);
+    l->texts.resize (n);
+    l->flags.resize (n);
+    l->colors.resize (n);
+    l->scales.resize (n);
+    for (int i = 0; i < n; i++) l->flags[i] = -1;   /* refresh all */
+  }
+  QFont base = w->font ();
+  for (int i = 0; i < n; i++) {
+    QByteArray t (items[i].text ? items[i].text : "");
+    QListWidgetItem *it = w->item (i);
+    if (t != l->texts[i] || l->flags[i] == -1) {
+      l->texts[i] = t;
+      it->setText (items[i].flags & MQ_ITEM_SEPARATOR ? QString () : QString::fromUtf8 (t));
+    }
+    if (items[i].flags != l->flags[i] || items[i].color != l->colors[i] || items[i].scale != l->scales[i]) {
+      l->flags[i] = items[i].flags;
+      l->colors[i] = items[i].color;
+      l->scales[i] = items[i].scale;
+      apply_item (it, base, items[i].flags, items[i].color, items[i].scale);
+    }
+  }
+  if (same_count && top >= 0) mq_list_set_top (l, top);
+  l->quiet = false;
+}
+
+void mq_list_set_top (MqList *l, int row)
+{
+  if (!l || !l->w || row < 0 || row >= l->w->count () || row == mq_list_top (l)) return;
+  bool q = l->quiet;
+  l->quiet = true;
+  l->w->scrollToItem (l->w->item (row), QAbstractItemView::PositionAtTop);
+  l->quiet = q;
+}
+
+int mq_list_top (MqList *l)
+{
+  if (!l || !l->w || !l->w->count ()) return 0;
+  QModelIndex i = l->w->indexAt (QPoint (1, 1));
+  return i.isValid () ? i.row () : 0;
+}
 
 }  // extern "C"

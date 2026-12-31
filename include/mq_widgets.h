@@ -98,6 +98,56 @@ void mq_line_edit_focus (MqLineEdit *e);
 void mq_line_edit_unfocus (MqLineEdit *e);
 int mq_line_edit_has_focus (MqLineEdit *e);
 
+/* A Qt list view inside an X window, for a toolkit's list boxes. The
+ * toolkit keeps the lines and their selection, and gives them to the list
+ * whenever they change; the list draws them and reports what the user does
+ * with a row (the toolkit then applies its own selection rules and gives
+ * the result back). It takes no keyboard focus: keys stay the toolkit's. */
+typedef struct MqList MqList;
+
+enum {
+  MQ_ITEM_BOLD = 1,
+  MQ_ITEM_ITALIC = 1 << 1,
+  MQ_ITEM_MONOSPACE = 1 << 2,
+  MQ_ITEM_CENTER = 1 << 3,
+  MQ_ITEM_RIGHT = 1 << 4,
+  MQ_ITEM_UNDERLINE = 1 << 5,
+  MQ_ITEM_SEPARATOR = 1 << 6,   /* a line across, no text */
+  MQ_ITEM_DISABLED = 1 << 7,    /* shown greyed (not selectable) */
+  MQ_ITEM_SELECTED = 1 << 8
+};
+
+typedef struct {
+  const char *text;   /* UTF-8 */
+  int flags;          /* MQ_ITEM_* */
+  long color;         /* 0xRRGGBB, or -1 for the style's text colour */
+  int scale;          /* font size in percent of the list's (0: 100) */
+} MqListItem;
+
+enum {
+  MQ_LIST_PRESSED = 1,    /* button 1 went down on row (-1: below the rows) */
+  MQ_LIST_DRAGGED = 2,    /* the pointer, button held, moved onto row */
+  MQ_LIST_RELEASED = 3,   /* button 1 went up over row */
+  MQ_LIST_ACTIVATED = 4,  /* row was double-clicked */
+  MQ_LIST_SCROLLED = 5    /* the user scrolled: row is the top row now */
+};
+
+MqList *mq_list_new (Display *dpy, Window parent);
+void mq_list_destroy (MqList *l);
+Window mq_list_parent (MqList *l);
+void mq_list_set_geometry (MqList *l, int x, int y, int width, int height);
+void mq_list_set_visible (MqList *l, int visible);
+void mq_list_set_enabled (MqList *l, int enabled);
+void mq_list_set_name (MqList *l, const char *name);   /* its Qt object name (scripts) */
+void mq_list_set_font_size (MqList *l, int pixels);   /* 0: Qt's */
+void mq_list_set_colors (MqList *l, long text, long background);   /* -1: Qt's */
+/* the lines; the list keeps its scroll position when the count stays */
+void mq_list_set_items (MqList *l, const MqListItem *items, int n);
+void mq_list_set_top (MqList *l, int row);   /* scrolls row to the top */
+int mq_list_top (MqList *l);
+typedef void (*MqListNotify) (MqList *l, int what, int row, void *data);
+void mq_list_set_notify (MqList *l, MqListNotify notify, void *data);
+
 #ifdef __cplusplus
 }
 #endif

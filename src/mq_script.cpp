@@ -6,6 +6,7 @@
  *   wait <ms>                      pause
  *   key [<widget>] <keys>          key presses (QKeySequence syntax: n, Ctrl+Q, PgDown)
  *   click <widget> [1|2|3] [x y]   press and release a mouse button
+ *   click <list> row <n> [double]  click row n (from 0) of a Qt list view
  *   drag <widget> x1 y1 x2 y2      drag with button 1 held
  *   type <widget> <text>           type text
  *   dialog [<answer>]              answer the open Qt dialog (mq_dialogs.h):
@@ -20,6 +21,7 @@
  * labels (x y are then within the object).
  * Licensed under the LGPL 2.1 or later; see LICENSE.LGPL.
  */
+#include <QAbstractItemView>
 #include <QFileDialog>
 #include <QMenu>
 #include <QPointer>
@@ -189,6 +191,24 @@ static void run_step (QStringList &steps)
             if (!handled && act->shortcut () == seq && act->isEnabled ()) { act->trigger (); handled = true; }
       }
       if (!handled) send_keys (t, seq);
+    } else if (cmd == "click" && a.value (1) == "row" && a.size () > 2) {
+      /* "click <list> row <n> [double]": the middle of row n (from 0) of a
+       * Qt list view (toolkits' list boxes, include/mq_widgets.h) */
+      auto *v = qobject_cast<QAbstractItemView *> (find_widget (a.value (0)));
+      QModelIndex i = v ? v->model ()->index (a[2].toInt (), 0) : QModelIndex ();
+      if (!i.isValid ()) { fprintf (stderr, "script: no row for: %s\n", qPrintable (step)); continue; }
+      v->scrollTo (i);
+      QWidget *vp = v->viewport ();
+      QPointF pos = v->visualRect (i).center ();
+      QPointF global = vp->mapToGlobal (pos);
+      bool twice = a.value (3) == "double";
+      for (int n = 0; n < (twice ? 2 : 1); n++) {
+        QMouseEvent press (n ? QEvent::MouseButtonDblClick : QEvent::MouseButtonPress, pos, global, Qt::LeftButton,
+                           Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release (QEvent::MouseButtonRelease, pos, global, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent (vp, &press);
+        QApplication::sendEvent (vp, &release);
+      }
     } else if (cmd == "click") {
       /* "click screen <button> x y": whatever window is at x y on the
        * screen (toolkits drawing their own widgets have no Qt ones) */

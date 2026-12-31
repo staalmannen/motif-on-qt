@@ -107,6 +107,9 @@ set_tests_properties (xformsqt_test PROPERTIES TIMEOUT 30 ENVIRONMENT
 motif_program (xformsinput_test ${CMAKE_SOURCE_DIR}/tests/xformsinput.c)
 target_link_libraries (xformsinput_test PRIVATE forms)
 set_tests_properties (xformsinput_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+motif_program (xformsbrowser_test ${CMAKE_SOURCE_DIR}/tests/xformsbrowser.c)
+target_link_libraries (xformsbrowser_test PRIVATE forms)
+set_tests_properties (xformsbrowser_test PROPERTIES TIMEOUT 30 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 # a scripted click on Quit must end them through their own callbacks
 # (notify_stop, fl_finish): the auto-quit comes after the test's timeout
 foreach (t xforms_hello)

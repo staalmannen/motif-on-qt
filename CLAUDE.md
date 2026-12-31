@@ -39,7 +39,8 @@ quit"` (see docs/testing.md).
   changes marked "motif-on-qt:", the genuine file is then left out of the
   build) giving it Qt's popups, tooltips, goodies, file dialog, palette and
   object faces (buttons, fields, choices, sliders, scroll bars ...; xfq.h);
-  inputs are Qt line edits and plain text edits (mq_widgets.h)
+  inputs are Qt line edits and plain text edits, browsers Qt list views
+  (tbox.c; mq_widgets.h)
 - `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
   pixrect headers, BDF fonts, clients), unmodified but for
   `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,
@@ -55,9 +56,9 @@ quit"` (see docs/testing.md).
   Qt's file dialog (mq_dialogs.h)
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
-  FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit or
-  plain text edit inside an X window, reporting back as ClientMessages
-  or a callback)
+  FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
+  plain text edit or list view inside an X window, reporting back as
+  ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
 ## Conventions
