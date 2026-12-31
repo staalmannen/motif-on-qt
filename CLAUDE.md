@@ -28,7 +28,9 @@ quit"` (see docs/testing.md).
   `config.h` are ours; Vendor.c is built with its VendorShell renamed);
   `src/xpm.cpp` the Xpm API; `src/xim.cpp` input methods (XIM, XmIm);
   `src/xaw_qt.cpp` Qt style faces for Athena's buttons, labels, scroll bars
-  and menus (behaviour stays libXaw's)
+  and menus (behaviour stays libXaw's), and Text as a Qt plain text edit
+  (mq_widgets.h; the source stays the model, keys bound to other actions
+  go to Xt: `mq_translation_actions`)
 - `src/xforms/` the genuine XForms 1.2.4 library (LGPL), unmodified, on our
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
   there); `src/fdesign/` its form designer (installed in our libdir's bin/);

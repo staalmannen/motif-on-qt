@@ -110,6 +110,16 @@ the menu of "Options" is open, "Green" is set):
 A program's own subclass that draws itself keeps its drawing. Tooltips
 (`XtNtip`) are Qt tooltips.
 
+Text and AsciiText are Qt plain text edits, in the Text widget's own X
+font: Qt's editing, selection, clipboard, undo and input methods. Xaw
+keeps its source, insertion point and selection, which the program reads
+and sets as before: typing goes back by `XawTextReplace` (read-only texts
+refuse it, the source's callbacks run), and the program's own changes
+show. Keys the widget's translations bind to anything but plain editing
+(a program's `<Key>Return: doit()`, Athena's Ctrl and Meta bindings such
+as Ctrl+A for the start of the line) still run in Xt. Scroll bars appear
+where the program asked for them.
+
 ## XForms
 
 The genuine XForms 1.2.4 library is built in, unmodified (`src/xforms/`),

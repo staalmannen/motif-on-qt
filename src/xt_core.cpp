@@ -818,6 +818,18 @@ static void apply_args (Widget w, ArgList args, Cardinal n, bool initial)
     changed << QByteArray (args[i].name);
   }
   if (initial) return;
+  /* as Xt, the new geometry is in the record when the class's set_values
+   * runs, and a change goes to the parent's geometry manager after it
+   * (Athena's Form reads core sizes: xmessage sizes its text before realize) */
+  if (snap)
+    for (Cardinal i = 0; i < n; i++) {
+      const char *a = args[i].name;
+      if (!strcmp (a, XmNwidth)) w->core.width = (Dimension) args[i].value;
+      else if (!strcmp (a, XmNheight)) w->core.height = (Dimension) args[i].value;
+      else if (!strcmp (a, XmNx)) w->core.x = (Position) args[i].value;
+      else if (!strcmp (a, XmNy)) w->core.y = (Position) args[i].value;
+      else if (!strcmp (a, XmNborderWidth)) w->core.border_width = (Dimension) args[i].value;
+    }
   if (!R (w)->obj) { mq_foreign_set_values_end (w, snap, args, n); return; }
   for (MqClass *k = R (w)->klass; k; k = k->superclass)
     if (k->apply) { for (const QByteArray &r : changed) k->apply (w, r); break; }
@@ -931,6 +943,16 @@ static Widget create_widget (const char *name, WidgetClass xt_class, Widget pare
    * (the children list is ours already) */
   if (parent && !popup && R (parent)->klass->foreign && (R (parent)->klass->kind & K_COMPOSITE))
     if (XtWidgetProc ic = reinterpret_cast<CompositeWidgetClass> (parent->core.widget_class)->composite_class.insert_child) ic (w);
+  /* a child of a widget that is not a composite (Athena's Text makes its
+   * scroll bars so, and realizes and maps them itself): its window is
+   * inside its parent's, where the parent puts it */
+  if (parent && !popup && (klass->kind & K_WIDGET) && !(klass->kind & K_SHELL) &&
+      (R (parent)->klass->kind & K_WIDGET) && !(R (parent)->klass->kind & K_COMPOSITE))
+    if (QWidget *qw = mq_qw (w), *pw = mq_qw (parent); qw && pw) {
+      qw->setParent (pw);
+      qw->setGeometry (w->core.x, w->core.y, qMax<int> (1, w->core.width), qMax<int> (1, w->core.height));
+      qw->hide ();
+    }
   if ((klass->kind & K_SHELL) && is_vendor_shell (klass) && &xawvendorShellExtWidgetClass && xawvendorShellExtWidgetClass)
     XtCreateWidget ("shellext", xawvendorShellExtWidgetClass, w, nullptr, 0);
   return w;

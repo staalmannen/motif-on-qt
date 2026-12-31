@@ -39,6 +39,13 @@ struct MqLineEdit {
 
 namespace {
 
+void notify (MqLineEdit *e, long what);
+} /* namespace */
+
+QWidget *mq_line_edit_qwidget (MqLineEdit *e) { return e ? e->w.data () : nullptr; }
+
+namespace {
+
 void notify (MqLineEdit *e, long what)
 {
   if (e->notify) { e->notify (e, (int) what, e->notify_data); return; }
@@ -226,6 +233,8 @@ void mq_line_edit_set_flags (MqLineEdit *e, int flags)
     t->setReadOnly (flags & MQ_EDIT_READONLY);
     t->setFrameShape (flags & MQ_EDIT_NO_FRAME ? QFrame::NoFrame : QFrame::StyledPanel);
     t->setLineWrapMode (flags & MQ_EDIT_WRAP ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+    t->setVerticalScrollBarPolicy (flags & MQ_EDIT_NO_VSCROLL ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    t->setHorizontalScrollBarPolicy (flags & MQ_EDIT_NO_HSCROLL ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
     if (flags & MQ_EDIT_TABS) t->setTabStopDistance (t->fontMetrics ().horizontalAdvance (QLatin1Char (' ')) * 8);
     return;
   }

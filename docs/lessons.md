@@ -435,3 +435,18 @@ Things that cost time once; check here before debugging something similar.
 - XView text items: keep Qt's notifications out of Qt's event handling
   (a notifier itimer picks them up); xv_set from inside XPending re-enters
   XView.
+
+- XtSetValues of an Athena widget's width/height must reach `core` before
+  the class's set_values runs, and go to the parent's geometry manager
+  after: Athena's Form lays children out from their core sizes when it is
+  realized (xmessage sizes its text that way). They used to reach only our
+  resource table.
+- A child of a widget that is not a composite (Athena's Text creates its
+  scroll bars so, realizing and mapping them itself) still lives inside
+  its parent's window: give its Qt widget the parent's, or it maps as a
+  top-level window.
+- A QPlainTextEdit sends textChanged for a document margin or font change:
+  a mirror must not take the editor's text back before it was ever given
+  the toolkit's.
+- `/etc/X11/app-defaults` on the test machine is read (Xmessage there sets
+  `scrollVertical: Always`): check it before calling a scroll bar a bug.

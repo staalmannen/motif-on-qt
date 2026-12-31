@@ -477,6 +477,17 @@ static void call_action (Widget w, const ActionCall &a, XEvent *xe)
   else mq_builtin_action (w, a.name, xe, params.data (), &n);
 }
 
+bool mq_translation_actions (Widget w, XEvent *xe, QList<QByteArray> *names)
+{
+  if (!R (w)->translations) return false;
+  for (const TransRule &r : R (w)->translations->rules)
+    if (rule_matches (r, xe)) {
+      for (const ActionCall &a : r.actions) names->append (a.name);
+      return true;
+    }
+  return false;
+}
+
 void mq_run_translations (Widget w, XEvent *xe)
 {
   if (!R (w)->translations) return;

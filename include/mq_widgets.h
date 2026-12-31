@@ -48,7 +48,9 @@ enum {
   MQ_EDIT_CENTER = 1 << 8,
   MQ_EDIT_WRAP = 1 << 9,       /* multi-line: wrap at the width */
   MQ_EDIT_TABS = 1 << 10,      /* multi-line: Tab types a tab (Shift/Ctrl+Tab go on) */
-  MQ_EDIT_REPORT_CURSOR = 1 << 11  /* send MQ_EDIT_CURSOR too */
+  MQ_EDIT_REPORT_CURSOR = 1 << 11, /* send MQ_EDIT_CURSOR too */
+  MQ_EDIT_NO_VSCROLL = 1 << 12,    /* multi-line: no vertical scroll bar */
+  MQ_EDIT_NO_HSCROLL = 1 << 13     /* multi-line: no horizontal scroll bar */
 };
 
 typedef struct MqLineEdit MqLineEdit;

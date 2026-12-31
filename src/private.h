@@ -285,6 +285,10 @@ void mq_wake_connection ();
 void mq_connection_idle (bool idle);
 void mq_dispatch_handlers (Widget w, XEvent *xe, bool *consumed);
 void mq_run_translations (Widget w, XEvent *xe);
+/* the actions the widget's translations run for this event (false: none match) */
+bool mq_translation_actions (Widget w, XEvent *xe, QList<QByteArray> *names);
+struct MqLineEdit;
+QWidget *mq_line_edit_qwidget (MqLineEdit *e);
 XEvent *mq_current_event ();                   /* event that triggered the running callback */
 struct MqEventScope { XEvent *prev; MqEventScope (XEvent *e); ~MqEventScope (); };
 
