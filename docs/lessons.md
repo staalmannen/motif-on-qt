@@ -470,3 +470,6 @@ Things that cost time once; check here before debugging something similar.
   every tick took it back from the textsw the program had just focused.
 - Test programs link our libraries through linker scripts: make does not
   relink them after the archive changes (delete the binary first).
+- XView's scrolling list finds the row from the click's y and its own
+  scroll bar's view start: a replayed Qt click first scrolls XView's view
+  to the row (make_row_visible), then uses get_row_rect.

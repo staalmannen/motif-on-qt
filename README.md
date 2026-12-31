@@ -188,6 +188,12 @@ whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
 XView keeps the value, keyboard focus and notify procs (Return and Tab
 still go to it), and a `PANEL_ALL` notify proc can still refuse a character.
+Scrolling lists (`PANEL_LIST`) are Qt list views with Qt's scroll bar,
+showing each row's text and glyph, inactive rows greyed: XView keeps the
+rows and the selection, and a click is replayed to the list at that row,
+so exclusive and non-exclusive lists, double-clicks, the notify proc and
+the list's menu are XView's own. While a row is edited in place, XView
+draws the list.
 Text subwindows (`TEXTSW`, `textedit`'s main window, with one view) are
 Qt plain text edits with Qt's scroll bar: the textsw keeps the text, so
 typing goes in through `textsw_replace` (its undo, edit count and

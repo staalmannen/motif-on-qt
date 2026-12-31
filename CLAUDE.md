@@ -51,7 +51,8 @@ quit"` (see docs/testing.md).
   bitmap fonts for the OPEN LOOK glyph font; `src/xview_qt/` whole-file
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
-  `libxview/panel/p_txt.c` text items as Qt line edits;
+  `libxview/panel/p_txt.c` text items as Qt line edits, `p_list.c`
+  scrolling lists as Qt list views;
   `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
   txt_once.c) text subwindows as Qt plain text edits;
   `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
