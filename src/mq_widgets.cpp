@@ -551,7 +551,7 @@ void mq_list_set_geometry (MqList *l, int x, int y, int width, int height)
 
 void mq_list_set_visible (MqList *l, int visible)
 {
-  if (!l || !l->w || l->w->isVisible () == !!visible) return;
+  if (!l || !l->w || !l->w->isHidden () == !!visible) return;   /* its own state: isVisible() also asks its ancestors */
   l->w->setVisible (visible);
   if (visible) l->w->raise ();   /* above the toolkit's own child windows (scroll bars) */
 }
@@ -651,3 +651,5 @@ int mq_list_top (MqList *l)
 }
 
 }  // extern "C"
+
+QWidget *mq_list_qwidget (MqList *l) { return l ? l->w.data () : nullptr; }

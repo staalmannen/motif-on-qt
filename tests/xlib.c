@@ -179,6 +179,26 @@ int main (void)
     XDestroyWindow (dpy, top);
   }
 
+  /* XReparentWindow moves a window under another (Xaw's Viewport puts its
+   * child in its clip window) at the place given */
+  {
+    Window top = XCreateSimpleWindow (dpy, DefaultRootWindow (dpy), 10, 10, 200, 100, 0, 0, 0xffffff);
+    Window a = XCreateSimpleWindow (dpy, top, 10, 10, 50, 50, 0, 0, 0xffffff);
+    Window b = XCreateSimpleWindow (dpy, top, 100, 20, 50, 50, 0, 0, 0xffffff);
+    Window kid = XCreateSimpleWindow (dpy, a, 0, 0, 10, 10, 0, 0, 0xffffff);
+    XMapWindow (dpy, kid);
+    XMapWindow (dpy, a);
+    XMapWindow (dpy, b);
+    XMapWindow (dpy, top);
+    XReparentWindow (dpy, kid, b, 5, 5);
+    XSync (dpy, False);
+    int tx = -1, ty = -1;
+    Window child;
+    XTranslateCoordinates (dpy, kid, top, 0, 0, &tx, &ty, &child);
+    CHECK (tx == 105 && ty == 25);
+    XDestroyWindow (dpy, top);
+  }
+
   /* XKB: detectable auto-repeat (xfe), versions, keycode to keysym */
   Bool supported = False;
   int major = XkbMajorVersion, minor = XkbMinorVersion;

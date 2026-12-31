@@ -29,10 +29,12 @@
 #include <X11/Xaw/Paned.h>
 #include <X11/Xaw/TextP.h>
 #include <X11/Xaw/TextSrc.h>
+#include <X11/Xaw/ListP.h>
 #include <mq_widgets.h>
 #include <QHash>
 #include <QKeyEvent>
 #include <QPlainTextEdit>
+#include <QListWidget>
 
 #include <QStyle>
 #include <QStyleOptionButton>
@@ -60,6 +62,7 @@
 #pragma weak smeLineClassRec
 #pragma weak gripClassRec
 #pragma weak textClassRec
+#pragma weak listClassRec
 #pragma weak XawTextReplace
 #pragma weak XawTextSetInsertionPoint
 #pragma weak XawTextSetSelection
@@ -69,7 +72,7 @@
 #pragma weak XawFmtWide
 
 namespace {
-enum Face { NONE, LABEL, COMMAND, TOGGLE, MENU_BUTTON, REPEATER, SCROLLBAR, SIMPLE_MENU, SME, SME_LINE, GRIP, TEXT };
+enum Face { NONE, LABEL, COMMAND, TOGGLE, MENU_BUTTON, REPEATER, SCROLLBAR, SIMPLE_MENU, SME, SME_LINE, GRIP, TEXT, LIST };
 
 /* the nearest Athena class this widget's class is, if its class still draws
  * the way that class does (a subclass with its own expose keeps it) */
@@ -85,6 +88,7 @@ Face face_of (Widget w)
     { &simpleMenuClassRec ? (WidgetClass) &simpleMenuClassRec : nullptr, SIMPLE_MENU },
     { &gripClassRec ? (WidgetClass) &gripClassRec : nullptr, GRIP },
     { &textClassRec ? (WidgetClass) &textClassRec : nullptr, TEXT },
+    { &listClassRec ? (WidgetClass) &listClassRec : nullptr, LIST },
   };
   for (WidgetClass c = w->core.widget_class; c; c = c->core_class.superclass)
     for (const auto &k : known)
@@ -553,6 +557,125 @@ void sync_text (Widget w, QWidget *qw)
   mq_line_edit_set_visible (t->e, 1);
 }
 
+/* ----------------------------------------------------------------------
+ * List: a Qt list view over the widget, its items on Xaw's own grid (the
+ * same columns, column-major when verticalList, Xaw's cell size and the
+ * list's X font), so the widget keeps the size Xaw computes and a
+ * Viewport scrolls it as before. Xaw keeps the items and the highlighted
+ * one; a click on a row is sent to the widget's translations as a button
+ * event at that item, so Set(), Notify(), Unset() and a program's own
+ * actions run as on Xaw's drawing.
+ * ---------------------------------------------------------------------- */
+QHash<Widget, MqList *> &list_faces = *new QHash<Widget, MqList *>;
+
+void list_forget (Widget w, XtPointer, XtPointer)
+{
+  if (MqList *l = list_faces.take (w)) mq_list_destroy (l);
+}
+
+void list_notify (MqList *, int what, int row, void *data)
+{
+  Widget w = (Widget) data;
+  if (!list_faces.contains (w) || R (w)->destroying || !XtIsRealized (w)) return;
+  ListWidget lw = (ListWidget) w;
+  int kind = what & MQ_LIST_WHAT_MASK;
+  if (kind != MQ_LIST_PRESSED && kind != MQ_LIST_DRAGGED && kind != MQ_LIST_RELEASED) return;
+  /* the middle of the item's cell, as Xaw lays it out (no row: below them) */
+  int item = row >= 0 && row < lw->list.nitems ? row : lw->list.nitems;
+  int nrows = qMax (1, lw->list.nrows), ncols = qMax (1, lw->list.ncols);
+  int col = lw->list.vertical_cols ? item / nrows : item % ncols;
+  int r = lw->list.vertical_cols ? item % nrows : item / ncols;
+  int x = lw->list.internal_width + col * lw->list.col_width + lw->list.col_width / 2;
+  int y = lw->list.internal_height + r * lw->list.row_height + lw->list.row_height / 2;
+  if (row < 0) y = w->core.height + 1000;
+  XEvent xe;
+  memset (&xe, 0, sizeof xe);
+  Display *dpy = XtDisplay (w);
+  static Time last;
+  Time t = XtLastTimestampProcessed (dpy);
+  if (t <= last) t = last + 1;
+  last = t;
+  unsigned mods = (what & MQ_LIST_SHIFT ? ShiftMask : 0) | (what & MQ_LIST_CTRL ? ControlMask : 0);
+  Window root = RootWindowOfScreen (XtScreen (w)), child;
+  int rx = x, ry = y;
+  XTranslateCoordinates (dpy, XtWindow (w), root, x, y, &rx, &ry, &child);
+  if (kind == MQ_LIST_DRAGGED) {
+    XMotionEvent &m = xe.xmotion;
+    m.type = MotionNotify; m.display = dpy; m.window = XtWindow (w); m.root = root;
+    m.time = t; m.x = x; m.y = y; m.x_root = rx; m.y_root = ry; m.state = mods | Button1Mask; m.same_screen = True;
+  } else {
+    XButtonEvent &b = xe.xbutton;
+    b.type = kind == MQ_LIST_PRESSED ? ButtonPress : ButtonRelease;
+    b.display = dpy; b.window = XtWindow (w); b.root = root;
+    b.time = t; b.x = x; b.y = y; b.x_root = rx; b.y_root = ry;
+    b.state = mods | (kind == MQ_LIST_RELEASED ? Button1Mask : 0);
+    b.button = Button1; b.same_screen = True;
+  }
+  MqEventScope scope (&xe);
+  bool consumed = false;
+  mq_dispatch_handlers (w, &xe, &consumed);
+  if (!consumed && !R (w)->destroying) mq_run_translations (w, &xe);
+  if (!R (w)->destroying) if (QWidget *qw = mq_qw (w)) qw->update ();
+}
+
+void sync_list (Widget w, QWidget *)
+{
+  ListWidget lw = (ListWidget) w;
+  MqList *l = list_faces.value (w);
+  Window win = XtWindow (w);
+  if (l && mq_list_parent (l) != win) { list_forget (w, nullptr, nullptr); l = nullptr; }
+  if (!l) {
+    if (!win) return;
+    l = mq_list_new (XtDisplay (w), win);
+    if (!l) return;
+    list_faces.insert (w, l);
+    mq_list_set_notify (l, list_notify, w);
+    mq_list_set_name (l, XtName (w));
+    XtAddCallback (w, XtNdestroyCallback, list_forget, nullptr);
+  }
+  if (auto *lv = qobject_cast<QListWidget *> (mq_list_qwidget (l))) {
+    /* each only when it changes: setting any of these repaints */
+    if (lv->frameShape () != QFrame::NoFrame) {
+      lv->setFrameShape (QFrame::NoFrame);
+      lv->setHorizontalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+      lv->setVerticalScrollBarPolicy (Qt::ScrollBarAlwaysOff);
+      lv->setWrapping (true);
+      lv->setResizeMode (QListView::Adjust);
+      lv->setUniformItemSizes (true);
+      /* not opaque: Qt then still paints the widget under it, which is
+       * where Xaw's changes (XawListHighlight, XawListChange, Set()) are
+       * synced */
+      lv->setAutoFillBackground (false);
+      lv->viewport ()->setAutoFillBackground (false);
+    }
+    QListView::Flow flow = lw->list.vertical_cols ? QListView::TopToBottom : QListView::LeftToRight;
+    if (lv->flow () != flow) lv->setFlow (flow);
+    QSize cell (qMax (1, lw->list.col_width), qMax (1, lw->list.row_height));
+    if (lv->gridSize () != cell) lv->setGridSize (cell);
+    if (lw->list.font && lw->list.font->fid) {
+      QFont f = mq_font_for (lw->list.font->fid);
+      if (lv->font () != f) lv->setFont (f);
+    }
+    QPalette pal = palette_for (w, lv, lw->list.foreground, w->core.background_pixel);
+    if (lv->palette () != pal) lv->setPalette (pal);
+  }
+  int n = qMax (0, lw->list.nitems);
+  QVector<MqListItem> items (n);
+  QVector<QByteArray> texts (n);
+  for (int i = 0; i < n; i++) {
+    texts[i] = lw->list.list && lw->list.list[i] ? mq_mb_decode (lw->list.list[i]).toUtf8 () : QByteArray ();
+    items[i].text = texts[i].constData ();
+    items[i].flags = i == lw->list.highlight ? MQ_ITEM_SELECTED : 0;
+    items[i].color = -1;
+  }
+  mq_list_set_enabled (l, XtIsSensitive (w));
+  /* Xaw's margins round the grid (a scroll area does not keep contents margins) */
+  int iw = lw->list.internal_width, ih = lw->list.internal_height;
+  mq_list_set_geometry (l, iw, ih, w->core.width - iw, w->core.height - ih);
+  mq_list_set_items (l, n ? items.data () : nullptr, n);
+  mq_list_set_visible (l, 1);
+}
+
 } /* namespace */
 
 bool mq_xaw_qt_face (Widget w)
@@ -566,6 +689,7 @@ void mq_xaw_sync (Widget w, QWidget *qw)
   Face face = face_of (w);
   if (face == NONE || !qw) return;
   if (face == TEXT) { sync_text (w, qw); return; }
+  if (face == LIST) { sync_list (w, qw); return; }
   if (face == SIMPLE_MENU) {
     QWidget *old = face_child (qw);
     if (old) { old->hide (); old->deleteLater (); }

@@ -30,7 +30,8 @@ quit"` (see docs/testing.md).
   `src/xaw_qt.cpp` Qt style faces for Athena's buttons, labels, scroll bars
   and menus (behaviour stays libXaw's), and Text as a Qt plain text edit
   (mq_widgets.h; the source stays the model, keys bound to other actions
-  go to Xt: `mq_translation_actions`)
+  go to Xt: `mq_translation_actions`), List as a Qt list view on Xaw's
+  grid (clicks go to its translations as button events at the item)
 - `src/xforms/` the genuine XForms 1.2.4 library (LGPL), unmodified, on our
   Xlib (`include/forms.h` is its assembled header; fix gaps in Xlib, not
   there); `src/fdesign/` its form designer (installed in our libdir's bin/);

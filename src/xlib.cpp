@@ -1477,8 +1477,19 @@ Status XWithdrawWindow (Display *d, Window w, int screen)
 }
 
 /* windows of other programs cannot be adopted (DDD's "swallowing") */
+/* the window's Qt widget moves under the new parent's (Xaw's Viewport puts
+ * its child's window in its clip window: as a sibling stacked under the
+ * clip window it would be hidden) */
 int XReparentWindow (Display * a0_, Window a1_, Window a2_, int a3_, int a4_)
-{ MQ_FWD (XReparentWindow, a0_, a0_, a1_, a2_, a3_, a4_); return 1; }
+{ MQ_FWD (XReparentWindow, a0_, a0_, a1_, a2_, a3_, a4_);
+  QWidget *qw = window_widget (a1_), *np = window_widget (a2_);
+  if (!qw || !np || qw == np || qw->parentWidget () == np) return 1;
+  bool shown = !qw->isHidden ();
+  qw->setParent (np);
+  qw->move (a3_ + border_of (a1_), a4_ + border_of (a1_));
+  if (shown) qw->show ();
+  return 1;
+}
 
 int XMoveResizeWindow (Display * a0_, Window w, int x, int y, unsigned int width, unsigned int height)
 { MQ_FWD (XMoveResizeWindow, a0_, a0_, w, x, y, width, height);

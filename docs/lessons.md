@@ -450,3 +450,13 @@ Things that cost time once; check here before debugging something similar.
   the toolkit's.
 - `/etc/X11/app-defaults` on the test machine is read (Xmessage there sets
   `scrollVertical: Always`): check it before calling a scroll bar a bug.
+- A Qt face that covers its widget must not be opaque: Qt skips painting
+  a widget under opaque children, and the paint is where Xaw's changes are
+  synced (List: transparent viewport). Then every setter in the sync must
+  run only on a change, or the face repaints the widget forever
+  (QAbstractScrollArea does not keep contents margins: setting them each
+  time looped; isVisible() is false while an ancestor is hidden, so test
+  isHidden()).
+- Xaw's Viewport puts its child's window in its clip window with
+  XReparentWindow; ours moves the Qt widget (before, the child stayed a
+  sibling under the clip window, hidden).

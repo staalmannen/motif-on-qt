@@ -120,6 +120,13 @@ show. Keys the widget's translations bind to anything but plain editing
 as Ctrl+A for the start of the line) still run in Xt. Scroll bars appear
 where the program asked for them.
 
+List is a Qt list view with its items on Xaw's own grid (the same columns,
+column-major with `verticalList`, Xaw's cell size and the list's X font),
+so it keeps the size Xaw computes and a Viewport scrolls it as before.
+Xaw keeps the items and the highlighted one: a click on a row runs the
+widget's translations at that item (`Set()`, `Notify()`, a program's own
+actions), and `XawListChange` and `XawListHighlight` show.
+
 ## XForms
 
 The genuine XForms 1.2.4 library is built in, unmodified (`src/xforms/`),

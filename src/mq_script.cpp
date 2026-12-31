@@ -194,7 +194,9 @@ static void run_step (QStringList &steps)
     } else if (cmd == "click" && a.value (1) == "row" && a.size () > 2) {
       /* "click <list> row <n> [double]": the middle of row n (from 0) of a
        * Qt list view (toolkits' list boxes, include/mq_widgets.h) */
-      auto *v = qobject_cast<QAbstractItemView *> (find_widget (a.value (0)));
+      QWidget *named = find_widget (a.value (0));
+      auto *v = qobject_cast<QAbstractItemView *> (named);
+      if (!v && named) v = named->findChild<QAbstractItemView *> ();   /* the list inside a toolkit widget */
       QModelIndex i = v ? v->model ()->index (a[2].toInt (), 0) : QModelIndex ();
       if (!i.isValid ()) { fprintf (stderr, "script: no row for: %s\n", qPrintable (step)); continue; }
       v->scrollTo (i);

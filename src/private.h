@@ -289,6 +289,8 @@ void mq_run_translations (Widget w, XEvent *xe);
 bool mq_translation_actions (Widget w, XEvent *xe, QList<QByteArray> *names);
 struct MqLineEdit;
 QWidget *mq_line_edit_qwidget (MqLineEdit *e);
+typedef struct MqList MqList;
+QWidget *mq_list_qwidget (MqList *l);
 XEvent *mq_current_event ();                   /* event that triggered the running callback */
 struct MqEventScope { XEvent *prev; MqEventScope (XEvent *e); ~MqEventScope (); };
 
