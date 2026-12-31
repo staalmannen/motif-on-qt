@@ -31,7 +31,8 @@ Atom mq_widget_message_atom (Display *dpy);
 enum {
   MQ_EDIT_CHANGED = 1,   /* the user changed the text */
   MQ_EDIT_FOCUS_IN = 2,  /* the user gave it the focus (a click) */
-  MQ_EDIT_FOCUS_OUT = 3  /* it lost the focus to another Qt widget or window */
+  MQ_EDIT_FOCUS_OUT = 3, /* it lost the focus to another Qt widget or window */
+  MQ_EDIT_CURSOR = 4     /* the user moved the cursor or selection (MQ_EDIT_REPORT_CURSOR) */
 };
 
 /* flags */
@@ -46,7 +47,8 @@ enum {
   MQ_EDIT_RIGHT = 1 << 7,      /* right-aligned text */
   MQ_EDIT_CENTER = 1 << 8,
   MQ_EDIT_WRAP = 1 << 9,       /* multi-line: wrap at the width */
-  MQ_EDIT_TABS = 1 << 10       /* multi-line: Tab types a tab (Shift/Ctrl+Tab go on) */
+  MQ_EDIT_TABS = 1 << 10,      /* multi-line: Tab types a tab (Shift/Ctrl+Tab go on) */
+  MQ_EDIT_REPORT_CURSOR = 1 << 11  /* send MQ_EDIT_CURSOR too */
 };
 
 typedef struct MqLineEdit MqLineEdit;

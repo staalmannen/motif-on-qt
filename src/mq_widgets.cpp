@@ -95,6 +95,9 @@ public:
   Edit (MqLineEdit *r, QWidget *parent) : Field<QLineEdit> (r, parent)
   {
     connect (this, &QLineEdit::textEdited, this, [this] { if (!rec->quiet) notify (rec, MQ_EDIT_CHANGED); });
+    auto moved = [this] { if (!rec->quiet && (rec->flags & MQ_EDIT_REPORT_CURSOR)) notify (rec, MQ_EDIT_CURSOR); };
+    connect (this, &QLineEdit::cursorPositionChanged, this, moved);
+    connect (this, &QLineEdit::selectionChanged, this, moved);
   }
 };
 
@@ -104,6 +107,9 @@ public:
   {
     setLineWrapMode (QPlainTextEdit::NoWrap);
     connect (this, &QPlainTextEdit::textChanged, this, [this] { if (!rec->quiet) notify (rec, MQ_EDIT_CHANGED); });
+    auto moved = [this] { if (!rec->quiet && (rec->flags & MQ_EDIT_REPORT_CURSOR)) notify (rec, MQ_EDIT_CURSOR); };
+    connect (this, &QPlainTextEdit::cursorPositionChanged, this, moved);
+    connect (this, &QPlainTextEdit::selectionChanged, this, moved);
   }
 };
 
@@ -296,9 +302,11 @@ void mq_line_edit_set_selection (MqLineEdit *e, int cursor, int anchor)
     return;
   }
   QLineEdit *l = e->line ();
-  if (c == a) { l->deselect (); l->setCursorPosition (c); return; }
+  e->quiet = true;
+  if (c == a) { l->deselect (); l->setCursorPosition (c); }
   /* setSelection (start, length): the cursor ends at start + length */
-  l->setSelection (a, c - a);
+  else l->setSelection (a, c - a);
+  e->quiet = false;
 }
 
 void mq_line_edit_selection (MqLineEdit *e, int *cursor, int *anchor)
