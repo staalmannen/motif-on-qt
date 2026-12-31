@@ -52,6 +52,8 @@ quit"` (see docs/testing.md).
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
   `libxview/panel/p_txt.c` text items as Qt line edits;
+  `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
+  txt_once.c) text subwindows as Qt plain text edits;
   `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
   message boxes, `libxview/file_chooser/file_chsr.c` the file chooser as
   Qt's file dialog (mq_dialogs.h)

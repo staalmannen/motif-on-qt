@@ -460,3 +460,13 @@ Things that cost time once; check here before debugging something similar.
 - Xaw's Viewport puts its child's window in its clip window with
   XReparentWindow; ours moves the Qt widget (before, the child stayed a
   sibling under the clip window, hidden).
+- XDestroyWindow only deleteLater()s a Qt window, and toolkits running
+  their own event loop (XView, XForms) may not return to Qt's for a long
+  time: hide it at once (a destroyed XView scroll bar stayed on screen).
+- An XView textsw makes its scroll bar after the view is first painted:
+  removing it once at creation finds nothing, so look on every sync.
+- Follow XView's own keyboard focus (TXTSW_HAS_FOCUS / focus_view) rather
+  than X's input focus, and only when it changes: taking Qt's focus on
+  every tick took it back from the textsw the program had just focused.
+- Test programs link our libraries through linker scripts: make does not
+  relink them after the archive changes (delete the binary first).

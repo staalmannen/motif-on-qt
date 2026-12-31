@@ -220,9 +220,10 @@ void mq_line_edit_set_clip (MqLineEdit *e, int x, int y, int width, int height)
 
 void mq_line_edit_set_visible (MqLineEdit *e, int visible)
 {
-  if (!e || !e->w || e->w->isVisible () == !!visible) return;
+  if (!e || !e->w || !e->w->isHidden () == !!visible) return;   /* its own state: isVisible() also asks its ancestors */
   if (!visible && e->w->hasFocus ()) mq_line_edit_unfocus (e);
   e->w->setVisible (visible);
+  if (visible) e->w->raise ();   /* above the toolkit's own child windows */
 }
 
 void mq_line_edit_set_flags (MqLineEdit *e, int flags)
