@@ -205,8 +205,8 @@ Sliders (`PANEL_SLIDER`) are Qt sliders with Qt's tick marks, their end
 boxes push buttons, and a numeric field's up and down arrows Qt tool
 buttons. XView tracks the mouse here too: a click beside the handle moves
 it by one, held arrows repeat, and limits grey them. A split panel has all
-these in each of its views; text items and scrolling lists are only in the
-first one.
+these, its text items and its scrolling lists in each of its views, which
+stay in step.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
 XView keeps the value, keyboard focus and notify procs (Return and Tab
 still go to it), and a `PANEL_ALL` notify proc can still refuse a character.

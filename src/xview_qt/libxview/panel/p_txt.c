@@ -30,6 +30,7 @@ static char     sccsid[] = "@(#)p_txt.c 20.217 93/06/28";
 #endif /* OW_I18N */
 /* motif-on-qt: text items are Qt line edits (mq_widgets.h) */
 #include <mq_widgets.h>
+#include "xvq_btn.h"
 
 #ifdef OW_I18N
 #if defined(SEL_DEBUG) && defined(DEBUG)
@@ -156,7 +157,7 @@ static char	no_buttons; /* Flag indicating that no space needs to be
 /*ARGSUSED*/
 /*
  * motif-on-qt: a text item in Qt's look is a Qt line edit laid over its
- * value rect on the panel's paint window. XView keeps the item, its value,
+ * value rect, one in each view of a split panel. XView keeps the item, its value,
  * keyboard focus and notify procs; Return and Tab pass through Qt to the
  * panel as key events, so terminators and caret movement are XView's own.
  * What the user types comes back through a notifier timer (never from
@@ -174,47 +175,73 @@ typedef struct Xvq_text {
 static Xvq_text *xvq_texts;
 static int	 xvq_timer_set;
 
+/* ip's line edit: the one in use (with the focus, or in the view the panel
+ * has it in), else any */
 static Xvq_text *
 xvq_find(ip)
+    Item_info      *ip;
+{
+    Xvq_text *d, *best = NULL;
+    Window    win = xvq_focus_window(ip->panel);
+
+    for (d = xvq_texts; d; d = d->next)
+	if (d->ip == ip && xvq_in_view(ip->panel, mq_line_edit_parent(d->e))) {
+	    if (mq_line_edit_has_focus(d->e))
+		return d;
+	    if (!best || (win && mq_line_edit_parent(d->e) == win))
+		best = d;
+	}
+    return best;
+}
+
+/* one of panel's line edits has the focus */
+Pkg_private int
+xvq_text_focused(panel)
+    Panel_info     *panel;
+{
+    Xvq_text *d;
+
+    for (d = xvq_texts; d; d = d->next)
+	if (d->ip->panel == panel && mq_line_edit_has_focus(d->e))
+	    return TRUE;
+    return FALSE;
+}
+
+/* gives ip's line edit the focus; not when the user has just clicked in
+ * another of the panel's, which XView has yet to hear of (xvq_pull): a click
+ * into another view makes XView focus its last item first */
+static void
+xvq_focus(ip)
     Item_info      *ip;
 {
     Xvq_text *d;
 
     for (d = xvq_texts; d; d = d->next)
-	if (d->ip == ip)
-	    return d;
-    return NULL;
+	if (d->ip->panel == ip->panel && d->pending && mq_line_edit_has_focus(d->e))
+	    return;
+    if ((d = xvq_find(ip)) && !mq_line_edit_has_focus(d->e))
+	mq_line_edit_focus(d->e);
 }
 
+/* drops ip's line edits; dead: only those whose view has gone */
 static void
-xvq_forget(ip)
+xvq_drop(ip, dead)
     Item_info      *ip;
+    int		    dead;
 {
-    Xvq_text **p;
+    Xvq_text **p = &xvq_texts, *d;
 
-    for (p = &xvq_texts; *p; p = &(*p)->next)
-	if ((*p)->ip == ip) {
-	    Xvq_text *d = *p;
-
+    while ((d = *p))
+	if (d->ip == ip && (!dead || !xvq_in_view(ip->panel, mq_line_edit_parent(d->e)))) {
 	    *p = d->next;
 	    mq_line_edit_destroy(d->e);
 	    free(d->text);
 	    free(d);
-	    return;
-	}
+	} else
+	    p = &d->next;
 }
 
-/* the panel's (first) paint window */
-static Window
-xvq_window(ip)
-    Item_info      *ip;
-{
-    Panel_info *panel = ip->panel;
-
-    if (!panel || !panel->paint_window || !panel->paint_window->pw)
-	return None;
-    return (Window) xv_get(panel->paint_window->pw, XV_XID);
-}
+#define xvq_forget(ip) xvq_drop(ip, FALSE)
 
 static void xvq_pull();
 
@@ -262,63 +289,66 @@ xvq_notify(e, what, data)
     }
 }
 
-/* shows the item as a Qt line edit; FALSE: XView paints it */
-static int
+/* shows the item as a Qt line edit in each view */
+static void
 xvq_sync(ip)
     Item_info      *ip;
 {
     Text_info  *dp = TEXT_FROM_ITEM(ip);
     Panel_info *panel = ip->panel;
-    Xvq_text   *d = xvq_find(ip);
-    Window	win = xvq_window(ip);
+    Xvq_text   *d;
+    Xv_Window	pw;
+    Window	win;
     const char *str = dp->value ? dp->value : "";
     int		flags = 0,
 		h;
 
-    if (!win)
-	return d != NULL;
-    if (d && mq_line_edit_parent(d->e) != win) {
-	xvq_forget(ip);		/* a new paint window */
-	d = NULL;
-    }
-    if (!d) {
-	MqLineEdit *e = mq_line_edit_new((Display *) XV_DISPLAY_FROM_WINDOW(panel->paint_window->pw), win);
-
-	if (!e)
-	    return FALSE;
-	d = (Xvq_text *) calloc(1, sizeof *d);
-	d->ip = ip;
-	d->e = e;
-	d->text = strdup("\001");
-	d->next = xvq_texts;
-	xvq_texts = d;
-	mq_line_edit_set_notify(e, xvq_notify, d);
-    }
-
+    xvq_drop(ip, TRUE);
     if (dp->flags & PTXT_READ_ONLY)
 	flags |= MQ_EDIT_READONLY;
     if (dp->mask)
 	flags |= MQ_EDIT_PASSWORD;
     if (inactive(ip))
 	flags |= MQ_EDIT_DISABLED;
-    mq_line_edit_set_flags(d->e, flags);
-    mq_line_edit_set_max_length(d->e, dp->stored_length);
-    if (strcmp(str, d->text)) {
-	free(d->text);
-	d->text = strdup(str);
-	mq_line_edit_set_text(d->e, str);
-	mq_line_edit_set_selection(d->e, strlen(str), strlen(str));
-    }
     /* Qt's field needs more room than XView's underlined value */
     h = ip->value_rect.r_height + 8;
-    mq_line_edit_set_geometry(d->e, ip->value_rect.r_left - 3,
-	ip->value_rect.r_top - (h - ip->value_rect.r_height) / 2,
-	ip->value_rect.r_width + 6, h);
-    mq_line_edit_set_visible(d->e, !hidden(ip));
-    if (panel->kbd_focus_item == ip && panel->status.has_input_focus
-	&& !mq_line_edit_has_focus(d->e))
-	mq_line_edit_focus(d->e);
-    return TRUE;
+
+    PANEL_EACH_PAINT_WINDOW(panel, pw)
+	win = pw ? (Window) xv_get(pw, XV_XID) : None;
+	for (d = xvq_texts; d; d = d->next)
+	    if (d->ip == ip && mq_line_edit_parent(d->e) == win)
+		break;
+	if (!d && win) {
+	    MqLineEdit *e = mq_line_edit_new((Display *) XV_DISPLAY_FROM_WINDOW(pw), win);
+
+	    if (e) {
+		d = (Xvq_text *) calloc(1, sizeof *d);
+		d->ip = ip;
+		d->e = e;
+		d->text = strdup("\001");
+		d->next = xvq_texts;
+		xvq_texts = d;
+		mq_line_edit_set_notify(e, xvq_notify, d);
+	    }
+	}
+	if (d) {
+	    mq_line_edit_set_flags(d->e, flags);
+	    mq_line_edit_set_max_length(d->e, dp->stored_length);
+	    if (strcmp(str, d->text)) {
+		free(d->text);
+		d->text = strdup(str);
+		mq_line_edit_set_text(d->e, str);
+		mq_line_edit_set_selection(d->e, strlen(str), strlen(str));
+	    }
+	    mq_line_edit_set_geometry(d->e, ip->value_rect.r_left - 3,
+		ip->value_rect.r_top - (h - ip->value_rect.r_height) / 2,
+		ip->value_rect.r_width + 6, h);
+	    mq_line_edit_set_visible(d->e, !hidden(ip));
+	}
+    PANEL_END_EACH_PAINT_WINDOW
+
+    if (panel->kbd_focus_item == ip && panel->status.has_input_focus)
+	xvq_focus(ip);
 }
 
 /* what the user did in the Qt line edit (xvq_timer) */
@@ -331,6 +361,7 @@ xvq_pull(d)
     Panel_info *panel = ip->panel;
     const char *old = dp->value ? dp->value : "";
     char       *t;
+    int		gone;
 
     d->pending = 0;
     if (mq_line_edit_has_focus(d->e) && panel->kbd_focus_item != ip)
@@ -357,8 +388,17 @@ xvq_pull(d)
 	else
 	    event_set_action(&ev, ACTION_PASTE);
 	event_set_id(&ev, event_action(&ev));
+	/* numeric fields ring the bell of its window */
+	event_set_window(&ev, panel->paint_window->pw);
 	r = (Panel_setting) (*ip->notify) (ITEM_PUBLIC(ip), &ev);
-	if (!xvq_find(ip)) {	/* the item went away */
+	{
+	    Xvq_text *o;
+
+	    for (o = xvq_texts; o && o != d; o = o->next)
+		;
+	    gone = !o;
+	}
+	if (gone) {		/* the item, or this view, went away */
 	    free(t);
 	    return;
 	}
@@ -2299,8 +2339,13 @@ text_remove(item_public)
     Item_info      *ip = ITEM_PRIVATE(item_public);
     Panel_info	   *panel = ip->panel;
 
-    if (xvq_find(ip))		/* motif-on-qt: hidden or going */
-	mq_line_edit_set_visible(xvq_find(ip)->e, FALSE);
+    {				/* motif-on-qt: hidden or going */
+	Xvq_text *d;
+
+	for (d = xvq_texts; d; d = d->next)
+	    if (d->ip == ip)
+		mq_line_edit_set_visible(d->e, FALSE);
+    }
     if (dp->flags & PTXT_READ_ONLY)
 	return;
 
@@ -2406,7 +2451,7 @@ text_accept_kbd_focus(item_public)
     Item_info      *ip = ITEM_PRIVATE(item_public);
 
     if (xvq_find(ip)) {		/* motif-on-qt */
-	mq_line_edit_focus(xvq_find(ip)->e);
+	xvq_focus(ip);
 	return;
     }
     if (ip->panel->status.painted)
@@ -2563,7 +2608,7 @@ static void
 paint_text(ip)		/* motif-on-qt: the item is a Qt line edit */
     Item_info      *ip;
 {
-    (void) xvq_sync(ip);
+    xvq_sync(ip);
 }
 
 
@@ -2573,7 +2618,7 @@ paint_value(ip, highlight)
     register Item_info *ip;
     int          highlight;
 {
-    (void) xvq_sync(ip);
+    xvq_sync(ip);
 }
 
 

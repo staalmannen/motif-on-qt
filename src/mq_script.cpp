@@ -249,6 +249,8 @@ static void run_step (QStringList &steps)
       QCursor::setPos (global.toPoint ());
       QMouseEvent move (QEvent::MouseMove, pos, global, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
       QApplication::sendEvent (t, &move);
+      /* a real click gives the focus to what takes it */
+      if (t->isEnabled () && (t->focusPolicy () & Qt::ClickFocus)) t->setFocus (Qt::MouseFocusReason);
       QMouseEvent press (QEvent::MouseButtonPress, pos, global, button, button, Qt::NoModifier);
       QMouseEvent release (QEvent::MouseButtonRelease, pos, global, button, Qt::NoButton, Qt::NoModifier);
       QApplication::sendEvent (t, &press);

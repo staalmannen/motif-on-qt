@@ -57,7 +57,9 @@ quit"` (see docs/testing.md).
   buttons and choices as Qt push buttons, check boxes, radio buttons and combo
   boxes (xvq_btn.c, ours: a set in each view of a split panel; mouse events go on
   to XView, which decides), `p_slider.c` sliders as Qt sliders, `p_num_txt.c`
-  numeric fields' arrows as Qt tool buttons (the same way);
+  numeric fields' arrows as Qt tool buttons (the same way); text items and
+  lists also have one Qt widget in each view (`xvq_in_view`), `p_set.c` keeps
+  the focus in a text field just clicked when its window becomes active;
   `libxview/menu/om_public.c` menus (`om_render.c` trimmed to item sizes)
   (menu_show) as Qt menus, the choice put back through menu_done;
   `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and

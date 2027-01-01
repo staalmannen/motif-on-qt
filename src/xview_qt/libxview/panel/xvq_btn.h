@@ -22,6 +22,12 @@ void xvq_btn_forget (Item_info *ip, int from);  /* from and up are gone */
 int xvq_btn_focus (Item_info *ip, int idx);
 void xvq_btn_picked (MqButton *b, void (*proc) ());   /* combo box: proc(ip, entry) */
 
+/* TRUE: win is the paint window of one of panel's views (not of one taken
+ * away, whose windows linger) */
+int xvq_in_view (Panel_info *panel, Window win);
+/* the X window of the view with the keyboard focus, or None */
+Window xvq_focus_window (Panel_info *panel);
+
 /* p_list.c */
 char *xvq_utf8 (unsigned char *latin1);
 unsigned *xvq_read_image (Pixrect *glyph, Pixrect *mask, int *w, int *h);

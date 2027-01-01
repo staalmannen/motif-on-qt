@@ -228,7 +228,7 @@ void mq_line_edit_set_notify (MqLineEdit *e, MqWidgetNotify notify, void *data)
 }
 
 long mq_line_edit_id (MqLineEdit *e) { return e ? e->id : 0; }
-Window mq_line_edit_parent (MqLineEdit *e) { return e ? e->parent : None; }
+Window mq_line_edit_parent (MqLineEdit *e) { return e && e->w ? e->parent : None; }
 
 void mq_line_edit_set_geometry (MqLineEdit *e, int x, int y, int width, int height)
 {
@@ -573,7 +573,7 @@ void mq_list_destroy (MqList *l)
   delete l;
 }
 
-Window mq_list_parent (MqList *l) { return l ? l->parent : None; }
+Window mq_list_parent (MqList *l) { return l && l->w ? l->parent : None; }
 
 void mq_list_set_notify (MqList *l, MqListNotify notify, void *data)
 {

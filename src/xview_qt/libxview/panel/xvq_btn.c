@@ -41,6 +41,33 @@ find (MqButton *b)
     return NULL;
 }
 
+int
+xvq_in_view (Panel_info *panel, Window win)
+{
+    Xv_Window pw;
+
+    if (!win)
+	return FALSE;
+    PANEL_EACH_PAINT_WINDOW (panel, pw)
+	if (pw && (Window) xv_get (pw, XV_XID) == win)
+	    return TRUE;
+    PANEL_END_EACH_PAINT_WINDOW
+    return FALSE;
+}
+
+Window
+xvq_focus_window (Panel_info *panel)
+{
+    Xv_Window pw;
+
+    /* focus_pw may be of a view taken away: only look at it if it is not */
+    PANEL_EACH_PAINT_WINDOW (panel, pw)
+	if (pw && pw == panel->focus_pw)
+	    return (Window) xv_get (pw, XV_XID);
+    PANEL_END_EACH_PAINT_WINDOW
+    return None;
+}
+
 static Notify_value
 timer (Notify_client client, int which)
 {
@@ -104,8 +131,8 @@ xvq_btn (Item_info *ip, int idx, int kind, Xv_Window pw)
 	    focus = d->focus;
 	    if (parent == win && mq_button_kind (d->b) == kind)
 		return d->b;
-	    if (parent == win)
-		parent = None;	/* another kind now */
+	    if (parent == win || !xvq_in_view (ip->panel, parent))
+		parent = None;	/* another kind now, or an old view's */
 	}
 	if (parent == None) {	/* or its view has been taken away */
 	    *p = d->next;

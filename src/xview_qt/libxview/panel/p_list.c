@@ -157,17 +157,19 @@ typedef enum {
 
 /*
  * motif-on-qt: a scrolling list in Qt's look is a Qt list view
- * (mq_widgets.h) laid over its list box and scroll bar. XView keeps the
+ * (mq_widgets.h) laid over its list box and scroll bar, one in each view
+ * of a split panel, scrolled alike. XView keeps the
  * rows, the selection, the menu and the notify proc: a click in Qt is
  * replayed through panel_list_handle_event at that row (after XView's view
  * is scrolled to show it), so exclusive / non-exclusive lists, choose-none,
  * double-clicks and the notify proc behave as in XView. Qt's notifications
  * are handled from a notifier timer, never inside Qt's event processing;
  * XView's changes are synced from the same timer (xvq_dirty). While a row
- * is being edited in place (edit mode's text item) XView paints the list.
+ * is being edited in place, edit mode's text item lies over Qt's row.
  */
 #include <sys/time.h>
 #include <mq_widgets.h>
+#include "xvq_btn.h"
 
 typedef struct Xvq_ev {
     int		    what, row;
@@ -178,7 +180,6 @@ typedef struct Xvq_list {
     Panel_list_info *dp;
     MqList	   *l;
     int		    top;	/* XView's view start, when last synced */
-    int		    shown;
     Xvq_ev	   *events;	/* from Qt, not yet replayed */
     struct Xvq_list *next;
 } Xvq_list;
@@ -209,36 +210,45 @@ xvq_find(dp)
 }
 
 static void
+xvq_free(d)
+    Xvq_list *d;
+{
+    while (d->events) {
+	Xvq_ev *e = d->events;
+
+	d->events = e->next;
+	free(e);
+    }
+    mq_list_destroy(d->l);
+    free(d);
+}
+
+static void
 xvq_forget(dp)
     Panel_list_info *dp;
 {
-    Xvq_list **p;
+    Xvq_list **p = &xvq_lists, *d;
 
-    for (p = &xvq_lists; *p; p = &(*p)->next)
-	if ((*p)->dp == dp) {
-	    Xvq_list *d = *p;
-
+    while ((d = *p))
+	if (d->dp == dp) {
 	    *p = d->next;
-	    while (d->events) {
-		Xvq_ev *e = d->events;
-		d->events = e->next;
-		free(e);
-	    }
-	    mq_list_destroy(d->l);
-	    free(d);
-	    return;
-	}
+	    xvq_free(d);
+	} else
+	    p = &d->next;
 }
 
-static Window
-xvq_window(dp)
-    Panel_list_info *dp;
+/* lists whose view has been taken away */
+static void
+xvq_purge()
 {
-    Panel_info *panel = PANEL_PRIVATE(dp->parent_panel);
+    Xvq_list **p = &xvq_lists, *d;
 
-    if (!panel || !panel->paint_window || !panel->paint_window->pw)
-	return None;
-    return (Window) xv_get(panel->paint_window->pw, XV_XID);
+    while ((d = *p))
+	if (!xvq_in_view(PANEL_PRIVATE(d->dp->parent_panel), mq_list_parent(d->l))) {
+	    *p = d->next;
+	    xvq_free(d);
+	} else
+	    p = &d->next;
 }
 
 static Notify_value xvq_timer();
@@ -370,43 +380,56 @@ xvq_utf8(s)
     return u;
 }
 
-/* shows the list as a Qt list view; FALSE: XView paints it */
-static int
+/* dp's Qt list in the view pw, made if need be */
+static Xvq_list *
+xvq_view(dp, pw)
+    Panel_list_info *dp;
+    Xv_Window	     pw;
+{
+    Item_info  *ip = ITEM_FROM_PANEL_LIST(dp);
+    Window	win = pw ? (Window) xv_get(pw, XV_XID) : None;
+    Xvq_list   *d;
+    MqList     *l;
+
+    if (!win)
+	return NULL;
+    for (d = xvq_lists; d; d = d->next)
+	if (d->dp == dp && mq_list_parent(d->l) == win)
+	    return d;
+    l = mq_list_new((Display *) XV_DISPLAY_FROM_WINDOW(pw), win);
+    if (!l)
+	return NULL;
+    d = (Xvq_list *) calloc(1, sizeof *d);
+    d->dp = dp;
+    d->l = l;
+    d->top = -1;
+    d->next = xvq_lists;
+    xvq_lists = d;
+    mq_list_set_notify(l, xvq_notify, d);
+    if (dp->TITLE)
+	mq_list_set_name(l, (char *) dp->TITLE);
+    else if (ip->label.im_type == PIT_STRING && ip->label.im_value.t.text)
+	mq_list_set_name(l, ip->label.im_value.t.text);
+    return d;
+}
+
+/* shows the list as a Qt list view in each view */
+static void
 xvq_sync(dp)
     Panel_list_info *dp;
 {
     Item_info  *ip = ITEM_FROM_PANEL_LIST(dp);
     Panel_info *panel = PANEL_PRIVATE(dp->parent_panel);
-    Xvq_list   *d = xvq_find(dp);
-    Window	win = xvq_window(dp);
+    Xvq_list   *d;
+    Xv_Window	pw;
     Row_info   *row;
     MqListItem *items;
     char      **texts;
-    int		n, i, top, show, x, y, w, h;
+    int		n, i, top, x, y, w, h;
 
-    if (!win || !dp->initialized)
-	return d != NULL;
-    if (d && mq_list_parent(d->l) != win) {
-	xvq_forget(dp);
-	d = NULL;
-    }
-    if (!d) {
-	MqList *l = mq_list_new((Display *) XV_DISPLAY_FROM_WINDOW(panel->paint_window->pw), win);
-
-	if (!l)
-	    return FALSE;
-	d = (Xvq_list *) calloc(1, sizeof *d);
-	d->dp = dp;
-	d->l = l;
-	d->top = -1;
-	d->next = xvq_lists;
-	xvq_lists = d;
-	mq_list_set_notify(l, xvq_notify, d);
-	if (dp->TITLE)
-	    mq_list_set_name(l, (char *) dp->TITLE);
-	else if (ip->label.im_type == PIT_STRING && ip->label.im_value.t.text)
-	    mq_list_set_name(l, ip->label.im_value.t.text);
-    }
+    if (!panel || !dp->initialized)
+	return;
+    xvq_purge();
 
     /* the rows */
     for (n = 0, row = dp->rows; row; row = row->next)
@@ -430,11 +453,6 @@ xvq_sync(dp)
 	if (row->f.show)
 	    items[i].icon = xvq_icon(row->glyph, row->mask_glyph, &items[i].icon_width, &items[i].icon_height);
     }
-    mq_list_set_items(d->l, items, n);
-    for (i = 0; i < n; i++)
-	free(texts[i]);
-    free(texts);
-    free(items);
 
     /* over the list box and its scroll bar, which Qt's replaces */
     x = dp->list_box.r_left;
@@ -448,24 +466,27 @@ xvq_sync(dp)
 	if (xv_get(dp->list_sb, XV_SHOW))
 	    xv_set(dp->list_sb, XV_SHOW, FALSE, NULL);
     }
-    mq_list_set_geometry(d->l, x, y, w, h);
-    mq_list_set_enabled(d->l, !inactive(ip));
-    /* edit mode's text item edits a row in place over Qt's row */
-    show = !hidden(ip);
-    mq_list_set_visible(d->l, show);
-    if (!show && dp->list_sb && !hidden(ip) && !xv_get(dp->list_sb, XV_SHOW))
-	xv_set(dp->list_sb, XV_SHOW, TRUE, NULL);
-    d->shown = show;
+    top = dp->list_sb ? (int) xv_get(dp->list_sb, SCROLLBAR_VIEW_START) : 0;
+    PANEL_EACH_PAINT_WINDOW(panel, pw)
+	if ((d = xvq_view(dp, pw))) {
+	    mq_list_set_items(d->l, items, n);
+	    mq_list_set_geometry(d->l, x, y, w, h);
+	    mq_list_set_enabled(d->l, !inactive(ip));
+	    mq_list_set_visible(d->l, !hidden(ip));
+	    /* XView scrolled (the program, make_row_visible, the list in
+	     * another view): Qt follows */
+	    if (top != d->top) {
+		d->top = top;
+		mq_list_set_top(d->l, top);
+	    }
+	}
+    PANEL_END_EACH_PAINT_WINDOW
+    for (i = 0; i < n; i++)
+	free(texts[i]);
+    free(texts);
+    free(items);
     if (dp->focus_win_shown)
 	hide_focus_win(ITEM_PUBLIC(ip));	/* Qt shows the rows */
-
-    /* XView scrolled (the program, make_row_visible): Qt follows */
-    top = dp->list_sb ? (int) xv_get(dp->list_sb, SCROLLBAR_VIEW_START) : 0;
-    if (top != d->top) {
-	d->top = top;
-	mq_list_set_top(d->l, top);
-    }
-    return show;
 }
 
 /* the y of edit mode's text item over row (Qt's row), else XView's y */
@@ -479,7 +500,8 @@ xvq_edit_y(dp, row, font, y)
     Xvq_list	   *d;
     int		    qx, qy, qw, qh;
 
-    if (xvq_sync(dp) && (d = xvq_find(dp)) &&
+    xvq_sync(dp);
+    if ((d = xvq_find(dp)) && !hidden(ITEM_FROM_PANEL_LIST(dp)) &&
 	mq_list_row_rect(d->l, row->row, &qx, &qy, &qw, &qh))
 	return qy + ((int)(qh - panel_fonthome(font)) / 2) - 1;
     return y;
@@ -500,7 +522,12 @@ xvq_replay(d, ev)
     Event	    event;
     XButtonEvent    xev;
     struct timeval  now;
+    Xv_Window	    pw, view = panel->paint_window->pw;
 
+    PANEL_EACH_PAINT_WINDOW(panel, pw)	/* the view it was in */
+	if ((Window) xv_get(pw, XV_XID) == mq_list_parent(d->l))
+	    view = pw;
+    PANEL_END_EACH_PAINT_WINDOW
     if (what == MQ_LIST_SCROLLED) {
 	if (dp->list_sb && ev->row >= 0 && ev->row != (int) xv_get(dp->list_sb, SCROLLBAR_VIEW_START)) {
 	    d->top = ev->row;
@@ -534,15 +561,15 @@ xvq_replay(d, ev)
 	if (dp->nrows)
 	    return;		/* XView would take the last row */
     }
-    event_set_window(&event, panel->paint_window->pw);
+    event_set_window(&event, view);
     event_set_time(&event, now);
     xev.type = what == MQ_LIST_RELEASED ? ButtonRelease : what == MQ_LIST_DRAGGED ? MotionNotify : ButtonPress;
     xev.time = now.tv_sec * 1000 + now.tv_usec / 1000;
     xev.x = event_x(&event);
     xev.y = event_y(&event);
     xev.button = Button1;
-    xev.window = xvq_window(dp);
-    xev.display = (Display *) XV_DISPLAY_FROM_WINDOW(panel->paint_window->pw);
+    xev.window = (Window) xv_get(view, XV_XID);
+    xev.display = (Display *) XV_DISPLAY_FROM_WINDOW(view);
     event_set_xevent(&event, (XEvent *) &xev);
     if (what == MQ_LIST_DRAGGED) {
 	event_set_id(&event, LOC_DRAG);
@@ -571,6 +598,7 @@ xvq_timer(client, which)
     Xvq_list *d;
 
     xvq_timer_set = 0;
+    xvq_purge();
     /* one Qt event at a time: the notify proc may change the lists */
     for (d = xvq_lists; d; d = d->next)
 	if (d->events) {
@@ -586,7 +614,8 @@ xvq_timer(client, which)
     if (xvq_dirty_all) {
 	xvq_dirty_all = 0;
 	for (d = xvq_lists; d; d = d->next)
-	    xvq_sync(d->dp);
+	    if (xvq_find(d->dp) == d)	/* once for all its views */
+		xvq_sync(d->dp);
     }
     return NOTIFY_DONE;
 }
