@@ -36,23 +36,6 @@
 #include <stdlib.h>
 
 
-#define IS_NORMAL( o )  (    ( o )->type == FL_HOR_SLIDER            \
-                          || ( o )->type == FL_VERT_SLIDER )
-
-#define IS_NICE( o )    (    ( o )->type == FL_VERT_NICE_SLIDER      \
-                          || ( o )->type == FL_VERT_NICE_SLIDER2     \
-                          || ( o )->type == FL_HOR_NICE_SLIDER       \
-                          || ( o )->type == FL_HOR_NICE_SLIDER2 )
-
-enum
-{
-    COMPLETE      = 0,
-    FOCUS         = 1,
-    SLIDER_MOTION = 2,
-    SLIDER_JUMP   = 4
-};
-
-
 #define VAL_BOXW   FL_max( 35, 0.18 * ob->w )   /* reporting boxsize */
 #define VAL_BOXH   25                           /* vertical RBW      */
 
@@ -87,78 +70,6 @@ compute_bounds( FL_OBJECT * ob )
 
 
 /***************************************
- ***************************************/
-
-static void
-draw_motion( FL_OBJECT * ob )
-{
-    FLI_SLIDER_SPEC *sp = ob->spec;
-    XRectangle xrec[ 2 ];
-    int abbw = FL_abs( ob->bw );
-    FL_COLOR col;
-
-    if (    ob->type != FL_VERT_BROWSER_SLIDER2
-         && ob->type != FL_HOR_BROWSER_SLIDER2
-         && ob->type != FL_VERT_THIN_SLIDER
-         && ob->type != FL_HOR_THIN_SLIDER )
-    {
-        FLI_SCROLLBAR_KNOB knob;
-
-        fli_calc_slider_size( ob, &knob );
-
-        if ( IS_HSLIDER( ob ) )
-        {
-            xrec[ 0 ].x      = ob->x + sp->x;
-            xrec[ 0 ].y      = ob->y + sp->y;
-            xrec[ 0 ].width  = knob.x + 1;
-            xrec[ 0 ].height = sp->h;
-
-            xrec[ 1 ].x      = xrec[ 0 ].x + knob.x + knob.w - 1;
-            xrec[ 1 ].y      = xrec[ 0 ].y;
-            xrec[ 1 ].width  = sp->w - knob.x - knob.w + 1;
-            xrec[ 1 ].height = sp->h;
-        }
-        else
-        {
-            xrec[ 0 ].x      = ob->x + sp->x;
-            xrec[ 0 ].y      = ob->y + sp->y;
-            xrec[ 0 ].width  = sp->w;
-            xrec[ 0 ].height = knob.y + 1;
-
-            xrec[ 1 ].x      = xrec[ 0 ].x;
-            xrec[ 1 ].y      = xrec[ 0 ].y + knob.y + knob.h - 1;
-            xrec[ 1 ].width  = sp->w;
-            xrec[ 1 ].height = sp->h - knob.y - knob.h + 1;
-        }
-
-        XSetClipRectangles( flx->display, flx->gc, 0, 0, xrec, 2, Unsorted );
-        fl_draw_box( FL_FLAT_BOX, ob->x + sp->x + abbw, ob->y + sp->y + abbw,
-                     sp->w - 2 * abbw, sp->h - 2 * abbw, ob->col1, 0 );
-    }
-    else if (    ob->type == FL_HOR_THIN_SLIDER
-              || ob->type == FL_VERT_THIN_SLIDER
-              || ob->type == FL_HOR_BASIC_SLIDER
-              || ob->type == FL_VERT_BASIC_SLIDER )
-        fl_draw_box( FL_FLAT_BOX, ob->x + sp->x, ob->y + sp->y,
-                     sp->w, sp->h, ob->col1, 1 );
-    else if (    ob->type == FL_HOR_BROWSER_SLIDER2
-              || ob->type == FL_VERT_BROWSER_SLIDER2 )
-        fl_draw_box( ob->boxtype, ob->x + sp->x, ob->y + sp->y,
-                     sp->w, sp->h, ob->col1, ob->bw > 0 ? 1 : -1 );
-    else
-        fl_draw_box( FL_UP_BOX, ob->x + sp->x, ob->y + sp->y,
-                     sp->w, sp->h, ob->col1, ob->bw > 0 ? 1 : -1 );
-
-    fl_unset_clipping( );
-
-    col = ( IS_SCROLLBAR( ob ) && sp->mouse == FLI_SLIDER_KNOB ) ?
-          FL_MCOL : ob->col2;
-
-    fli_draw_slider( ob, ob->col1, col, NULL, FLI_SLIDER_KNOB );
-}
-
-
-/***************************************
  * Draws a slider
  ***************************************/
 
@@ -186,16 +97,15 @@ draw_slider( FL_OBJECT * ob )
         else
             sprintf( valstr, "%.*f", sp->prec, sp->val );
 
-        fl_draw_box( ob->boxtype, bx, by, bw, bh, ob->col1, ob->bw );
-        fl_draw_text_beside( FL_ALIGN_CENTER, bx, by, bw, bh,
-                             ob->lcol, ob->lstyle, ob->lsize, valstr );
-    }
+        /* motif-on-qt: a Qt text field */
 
-    if (    ( sp->draw_type == SLIDER_MOTION || sp->draw_type == SLIDER_JUMP )
-         && ( IS_SCROLLBAR( ob ) || IS_NORMAL( ob ) || IS_NICE( ob ) ) )
-    {
-        draw_motion( ob );
-        return;
+        if (    ob->boxtype == FL_NO_BOX || ob->boxtype == FL_FLAT_BOX
+             || ! xfq_field( ob, 1, bx, by, bw, bh, valstr ) )
+        {
+            fl_draw_box( ob->boxtype, bx, by, bw, bh, ob->col1, ob->bw );
+            fl_draw_text_beside( FL_ALIGN_CENTER, bx, by, bw, bh,
+                                 ob->lcol, ob->lstyle, ob->lsize, valstr );
+        }
     }
 
     /* Draw the slider */
@@ -204,7 +114,7 @@ draw_slider( FL_OBJECT * ob )
     {
         fli_draw_slider( ob, ob->col1, ob->col2,
                          IS_FILL( ob ) ? NULL : ob->label,
-                         FLI_SLIDER_ALL & ~sp->mouse );
+                         FLI_SLIDER_ALL );
         
         /* Added 10/21/00 TCZ: need this to get the inside label right
            otherwise fli_draw_slider() draws the lable centered on the
@@ -216,7 +126,7 @@ draw_slider( FL_OBJECT * ob )
     else
     {
         fli_draw_slider( ob, ob->col1, ob->col2, "",
-                         FLI_SLIDER_ALL & ~sp->mouse );
+                         FLI_SLIDER_ALL );
 
         if ( fl_is_inside_lalign( ob->align ) )
             fl_draw_object_label( ob );
@@ -224,9 +134,6 @@ draw_slider( FL_OBJECT * ob )
             fl_draw_object_label_outside( ob );
     }
 
-    if ( sp->mouse != FLI_SLIDER_NONE )
-        fli_draw_slider( ob, ob->col1, sp->mouse ? FL_MCOL : ob->col2,
-                         "", sp->mouse );
 }
 
 
@@ -443,7 +350,6 @@ handle_mouse( FL_OBJECT    * obj,
     }
 
     sp->val = newval;
-    sp->draw_type = sp->mouse_off_knob ? SLIDER_JUMP : SLIDER_MOTION;
     fl_redraw_object( obj );
 
     sp->val = newval;
@@ -639,7 +545,6 @@ handle_scroll( FL_OBJECT * obj,
         return FL_RETURN_NONE;
    
     sp->val = newval;
-    sp->draw_type = SLIDER_JUMP;
     fl_redraw_object( obj );
 
     return FL_RETURN_CHANGED | FL_RETURN_END;
@@ -728,7 +633,6 @@ handle_slider( FL_OBJECT * ob,
             break;
 
         case FL_DRAW :
-            sp->draw_type = COMPLETE;
             draw_slider( ob );
             break;
 

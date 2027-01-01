@@ -111,6 +111,7 @@ static void entry_text_dimensions( FL_POPUP_ENTRY *, unsigned int *,
                                    unsigned int * );
 /* motif-on-qt: popups shown as Qt's menus (see the end of the file) */
 #include "xfq.h"
+#include "xfq_btn.h"
 static FL_POPUP_RETURN * xfq_popup_do( FL_POPUP * );
 static FL_POPUP_RETURN * handle_selection( FL_POPUP_ENTRY * );
 static void setup_subpopups( FL_POPUP * );
@@ -3326,5 +3327,14 @@ xfq_popup_do( FL_POPUP * popup )
 
     if ( r >= 0 && r < xfq_n_entries )
         e = xfq_entries[ r ];
+    return handle_selection( e );
+}
+
+
+/* a select object's own list (select.c) picked this entry */
+
+FL_POPUP_RETURN *
+xfq_popup_chosen( FL_POPUP_ENTRY * e )
+{
     return handle_selection( e );
 }

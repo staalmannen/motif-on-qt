@@ -1,10 +1,10 @@
 /*
- * Motif on Qt (ours) - XForms' buttons, check marks, sliders and progress
- * bars as Qt widgets (mq_widgets.h). Qt draws them and shows hovering and
+ * Motif on Qt (ours) - XForms' buttons, check marks, choices, counters,
+ * tabs, sliders, scroll bars and progress bars as Qt widgets (mq_widgets.h). Qt draws them and shows hovering and
  * presses; every mouse event also goes on to the form's window, where
  * XForms finds its object, changes it and redraws it, which is when the
- * widget is told the result. Objects a Qt widget cannot stand for (symbol
- * or shaded labels, another object on top, a program's own handler) get
+ * widget is told the result. Objects a Qt widget cannot stand for (most
+ * symbol labels, another object on top, a program's own handler) get
  * NULL here and are painted in Qt's style as before (xfq_draw).
  */
 #ifdef HAVE_CONFIG_H
@@ -18,6 +18,7 @@
 
 typedef struct XfqBtn {
     FL_OBJECT     * obj;
+    int             part;
     MqButton      * b;
     struct XfqBtn * next;
 } XfqBtn;
@@ -29,9 +30,9 @@ static int watching;
 void
 xfq_btn_forget( FL_OBJECT * obj )
 {
-    XfqBtn **p;
+    XfqBtn **p = &btns;
 
-    for ( p = &btns; *p; p = &( *p )->next )
+    while ( *p )
         if ( ( *p )->obj == obj )
         {
             XfqBtn *d = *p;
@@ -39,8 +40,9 @@ xfq_btn_forget( FL_OBJECT * obj )
             *p = d->next;
             mq_button_destroy( d->b );
             free( d );
-            return;
         }
+        else
+            p = &( *p )->next;
 }
 
 
@@ -89,6 +91,17 @@ watch( int    id    FL_UNUSED_ARG,
 }
 
 
+/* only a mark and its label: they may lie close together */
+
+static int
+bare_mark( FL_OBJECT * o )
+{
+    return    (    o->objclass == FL_CHECKBUTTON || o->objclass == FL_ROUNDBUTTON
+                || o->objclass == FL_ROUND3DBUTTON || o->objclass == FL_LIGHTBUTTON )
+           && o->boxtype == FL_NO_BOX;
+}
+
+
 /* a later object of the form is drawn over this one */
 
 static int
@@ -97,8 +110,9 @@ covered( FL_OBJECT * obj )
     FL_OBJECT *o;
 
     for ( o = obj->next; o; o = o->next )
-        if (    o->visible && o->objclass != FL_BEGIN_GROUP
+        if (    o->visible && o->parent != obj && o->objclass != FL_BEGIN_GROUP
              && o->objclass != FL_END_GROUP
+             && ! ( bare_mark( o ) && bare_mark( obj ) )
              && ! (    o->objclass == FL_BUTTON
                     && ( o->type == FL_HIDDEN_BUTTON || o->type == FL_HIDDEN_RET_BUTTON ) )
              && o->x < obj->x + obj->w && obj->x < o->x + o->w
@@ -112,10 +126,19 @@ MqButton *
 xfq_btn( FL_OBJECT * obj,
          int         kind )
 {
+    return xfq_btn_part( obj, 0, kind );
+}
+
+
+MqButton *
+xfq_btn_part( FL_OBJECT * obj,
+              int         part,
+              int         kind )
+{
     XfqBtn *d;
     Window win = obj_window( obj );
 
-    for ( d = btns; d && d->obj != obj; d = d->next )
+    for ( d = btns; d && ( d->obj != obj || d->part != part ); d = d->next )
         /* empty */ ;
     if (    ! win || kind < 0 || obj->prehandle || obj->posthandle
          || covered( obj ) )
@@ -137,10 +160,19 @@ xfq_btn( FL_OBJECT * obj,
             return NULL;
         d = calloc( 1, sizeof *d );
         d->obj = obj;
+        d->part = part;
         d->b = b;
         d->next = btns;
         btns = d;
-        mq_button_set_name( b, obj->label );        /* for test scripts */
+        if ( ! part )       /* for test scripts */
+            mq_button_set_name( b, obj->label );
+        else
+        {
+            char name[ 80 ];
+
+            snprintf( name, sizeof name, "%.70s-%d", obj->label ? obj->label : "", part );
+            mq_button_set_name( b, name );
+        }
         if ( ! watching )
         {
             watching = 1;
@@ -184,7 +216,82 @@ xfq_plain_label( FL_OBJECT * obj )
     return    ! s || ! *s
            || (    ( *s != '@' || s[ 1 ] == '@' )
                 && obj->lstyle >= FL_NORMAL_STYLE
-                && obj->lstyle <= FL_BOLDITALIC_STYLE );
+                && obj->lstyle % FL_SHADOW_STYLE <= FL_BOLDITALIC_STYLE );
+}
+
+
+/* a shadowed, engraved or embossed style is the plain one in Qt's widgets */
+
+void
+xfq_btn_font( FL_OBJECT * obj  FL_UNUSED_ARG,
+              MqButton  * b,
+              int         style,
+              int         size )
+{
+    style %= FL_SHADOW_STYLE;
+    mq_button_set_font( b, size,
+                        style == FL_BOLD_STYLE || style == FL_BOLDITALIC_STYLE,
+                        style == FL_ITALIC_STYLE || style == FL_BOLDITALIC_STYLE );
+}
+
+
+/* "@8>": a '#' (keep the proportions) and a direction as on the number
+ * pad, which turns the arrow that points to the right */
+
+int
+xfq_arrow_label( const char * s )
+{
+    static const char dirs[ ] = "6842";     /* right, up, left, down */
+    static const int kinds[ ] = { MQ_BUTTON_ARROW_RIGHT, MQ_BUTTON_ARROW_UP,
+                                  MQ_BUTTON_ARROW_LEFT, MQ_BUTTON_ARROW_DOWN };
+    const char *d;
+    int turn = 0,
+        fast;
+
+    if ( ! s || *s++ != '@' )
+        return -1;
+    if ( *s == '#' )
+        s++;
+    if ( *s && ( d = strchr( dirs, *s ) ) )
+    {
+        turn = d - dirs;
+        s++;
+    }
+    if ( *s == '#' )
+        s++;
+    if ( *s != '<' && *s != '>' )
+        return -1;
+    if ( *s == '<' )
+        turn = ( turn + 2 ) % 4;
+    fast = s[ 1 ] == *s;
+    if ( s[ 1 + fast ] || ( fast && turn % 2 ) )
+        return -1;
+    return ! fast ? kinds[ turn ] : turn ? MQ_BUTTON_FAST_LEFT : MQ_BUTTON_FAST_RIGHT;
+}
+
+
+int
+xfq_field( FL_OBJECT  * obj,
+           int          part,
+           int          x,
+           int          y,
+           int          w,
+           int          h,
+           const char * text )
+{
+    MqButton *b = xfq_btn_part( obj, part, MQ_BUTTON_FIELD );
+    char *u;
+
+    if ( ! b )
+        return 0;
+    u = xfq_utf8( text, -1, -1 );
+    xfq_btn_font( obj, b, obj->lstyle, obj->lsize );
+    mq_button_set_text( b, u );
+    mq_button_set_color( b, obj->lcol == FL_BLACK ? -1 : xfq_rgb( obj->lcol ) );
+    mq_button_set_background( b, xfq_rgb( obj->col1 ) );
+    xfq_btn_show( obj, b, 0, x, y, w, h );
+    free( u );
+    return 1;
 }
 
 
@@ -208,12 +315,12 @@ xfq_btn_label( FL_OBJECT * obj,
             t[ n++ ] = *s;
     t[ n ] = '\0';
     u = xfq_utf8( t, n, under < 0 ? n + 1 : under );    /* & doubled */
-    mq_button_set_font( b, obj->lsize,
-                        obj->lstyle == FL_BOLD_STYLE || obj->lstyle == FL_BOLDITALIC_STYLE,
-                        obj->lstyle == FL_ITALIC_STYLE || obj->lstyle == FL_BOLDITALIC_STYLE );
+    xfq_btn_font( obj, b, obj->lstyle, obj->lsize );
     mq_button_set_flags( b, mq_button_flags( b ) | MQ_BUTTON_MNEMONIC );
     mq_button_set_text( b, u );
-    mq_button_set_color( b, obj->lcol == FL_BLACK ? -1 : xfq_rgb( obj->lcol ) );
+    /* (an embossed label is often white, legible only by its shadow) */
+    mq_button_set_color( b, obj->lcol == FL_BLACK || obj->lstyle >= FL_SHADOW_STYLE ?
+                            -1 : xfq_rgb( obj->lcol ) );
     free( u );
     free( t );
 }
@@ -229,7 +336,8 @@ xfq_mark( FL_OBJECT * obj,
     FL_BUTTON_STRUCT *sp = obj->spec;
     int inside = fl_is_inside_lalign( obj->align ) || fl_is_center_lalign( obj->align );
     MqButton *b = xfq_btn( obj, ! inside || xfq_plain_label( obj ) ? kind : -1 );
-    int pad;
+    int pad,
+        w;
 
     if ( ! b )
         return 0;
@@ -240,10 +348,13 @@ xfq_mark( FL_OBJECT * obj,
     pad = obj->boxtype == FL_NO_BOX ? 0 : FL_abs( obj->bw ) + 2;
     if ( inside && pad < 3 )
         pad = 3;
+    w = obj->w - 2 * pad;
+    if ( inside && obj->boxtype == FL_NO_BOX )      /* XForms lets a label run over */
+        w = FL_max( w, mq_button_text_width( b ) );
     xfq_btn_show( obj, b,
                   ( sp->val ? MQ_BUTTON_CHECKED : 0 )
                   | ( sp->is_pushed ? MQ_BUTTON_DOWN : 0 ),
-                  obj->x + pad, obj->y, obj->w - 2 * pad, obj->h );
+                  obj->x + pad, obj->y, w, obj->h );
     if ( ! inside )
         fl_draw_object_label_outside( obj );
     return 1;

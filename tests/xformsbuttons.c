@@ -102,6 +102,9 @@ int main (int argc, char **argv)
   button (FL_NORMAL_BUTTON, 210, 120, "Under", 1);
   fl_add_box (FL_FLAT_BOX, 280, 125, 14, 14, "");
   fl_set_object_color (fl_add_box (FL_FLAT_BOX, 280, 125, 14, 14, ""), FL_RED, FL_RED);
+  /* narrower than its label, and another close below: both whole */
+  fl_add_checkbutton (FL_PUSH_BUTTON, 10, 150, 20, 20, "Narrow label");
+  fl_add_checkbutton (FL_PUSH_BUTTON, 10, 165, 90, 20, "Close below");
   input = fl_add_input (FL_NORMAL_INPUT, 110, 185, 150, 28, "Input:");
   slider = fl_add_slider (FL_HOR_SLIDER, 10, 230, 200, 24, "slider");
   fl_set_slider_return (slider, FL_RETURN_CHANGED);

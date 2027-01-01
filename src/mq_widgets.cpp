@@ -29,6 +29,15 @@
 #include <cstdlib>
 #include <cstring>
 #include "mq_widgets.h"
+#include "mq_style.h"
+#include <QEventLoop>
+#include <QStandardItemModel>
+#include <QStyleOptionTab>
+#include <QTabBar>
+#include <QTimer>
+
+void mq_scrollbar_option (QStyleOptionSlider &o, int w, int h, int vertical, int thumb_pos, int thumb_len,
+                          int pressed);   /* xlib.cpp */
 
 QWidget *mq_window_qwidget (Window win);
 void mq_queue_xevent (const XEvent &e);
@@ -1066,9 +1075,32 @@ public:
   Arrow (MqButton *r, QWidget *parent) : QToolButton (parent)
   {
     setFocusPolicy (Qt::NoFocus);
-    setArrowType (r->kind == MQ_BUTTON_ARROW_UP ? Qt::UpArrow : Qt::DownArrow);
+    bool left = r->kind == MQ_BUTTON_ARROW_LEFT || r->kind == MQ_BUTTON_FAST_LEFT;
+    fast = r->kind == MQ_BUTTON_FAST_LEFT || r->kind == MQ_BUTTON_FAST_RIGHT;
+    setArrowType (r->kind == MQ_BUTTON_ARROW_UP ? Qt::UpArrow : r->kind == MQ_BUTTON_ARROW_DOWN ? Qt::DownArrow
+                  : left ? Qt::LeftArrow : Qt::RightArrow);
   }
 protected:
+  bool fast = false;
+  void paintEvent (QPaintEvent *e) override
+  {
+    if (!fast) { QToolButton::paintEvent (e); return; }
+    QStylePainter p (this);
+    QStyleOptionToolButton o;
+    initStyleOption (&o);
+    o.features &= ~QStyleOptionToolButton::Arrow;
+    o.arrowType = Qt::NoArrow;
+    p.drawComplexControl (QStyle::CC_ToolButton, o);
+    QStyle::PrimitiveElement pe = arrowType () == Qt::LeftArrow ? QStyle::PE_IndicatorArrowLeft
+                                                                : QStyle::PE_IndicatorArrowRight;
+    int a = qMin (width (), height ()) / 2, step = qMax (2, a / 2);
+    QRect r (0, 0, a, a);
+    r.moveCenter (rect ().center ());
+    for (int dx : { -step / 2 - 1, step - step / 2 }) {
+      o.rect = r.translated (dx, 0);
+      p.drawPrimitive (pe, o);
+    }
+  }
   void mousePressEvent (QMouseEvent *e) override
   {
     QToolButton::mousePressEvent (e);
@@ -1165,6 +1197,176 @@ protected:
   }
 };
 
+/* shows a value of the toolkit's */
+class ValueField : public QLineEdit {
+public:
+  ValueField (QWidget *parent) : QLineEdit (parent)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setReadOnly (true);
+    setAlignment (Qt::AlignCenter);
+    setContextMenuPolicy (Qt::PreventContextMenu);
+    setCursor (Qt::ArrowCursor);
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override { focus_toolkit_window (this); e->ignore (); }
+  void mouseMoveEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseDoubleClickEvent (QMouseEvent *e) override { e->ignore (); }
+  void wheelEvent (QWheelEvent *e) override { e->ignore (); }
+};
+
+/* a combo box whose list the toolkit opens (mq_button_popup) */
+class Select : public QComboBox {
+public:
+  MqButton *rec;
+  QEventLoop *loop = nullptr;
+  int picked = -1;
+  Select (MqButton *r, QWidget *parent) : QComboBox (parent), rec (r)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setSizeAdjustPolicy (QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    connect (this, QOverload<int>::of (&QComboBox::activated), this, [this] (int i) {
+      picked = i;
+      if (view ()->isVisible ()) hidePopup ();   /* picked by a script */
+    });
+  }
+  ~Select () override { if (loop) loop->quit (); }
+  void hidePopup () override
+  {
+    QComboBox::hidePopup ();
+    /* Qt reports the entry just after this */
+    if (loop) QTimer::singleShot (0, loop, &QEventLoop::quit);
+  }
+  int run ()
+  {
+    QEventLoop l;
+    QPointer<Select> self (this);
+    loop = &l;
+    picked = -1;
+    view ()->setMinimumWidth (view ()->sizeHintForColumn (0) + 2 * view ()->frameWidth ()
+                              + style ()->pixelMetric (QStyle::PM_ScrollBarExtent));
+    showPopup ();
+    if (view ()->isVisible ()) {
+      view ()->window ()->installEventFilter (this);   /* closed by a click elsewhere */
+      l.exec ();
+    }
+    if (!self) return -1;
+    loop = nullptr;
+    view ()->window ()->removeEventFilter (this);
+    update ();
+    return picked;
+  }
+protected:
+  bool eventFilter (QObject *o, QEvent *e) override
+  {
+    if (e->type () == QEvent::Hide && loop) QTimer::singleShot (0, loop, &QEventLoop::quit);
+    return QComboBox::eventFilter (o, e);
+  }
+  void mousePressEvent (QMouseEvent *e) override { focus_toolkit_window (this); e->ignore (); }
+  void mouseMoveEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseDoubleClickEvent (QMouseEvent *e) override { e->ignore (); }
+  void wheelEvent (QWheelEvent *e) override { e->ignore (); }
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    QStyleOptionComboBox o;
+    initStyleOption (&o);
+    o.currentText.clear ();
+    o.currentIcon = QIcon ();
+    if (rec->flags & MQ_BUTTON_FOCUS) o.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+    p.drawComplexControl (QStyle::CC_ComboBox, o);
+    QString t = QString::fromUtf8 (rec->text);
+    if (!(rec->flags & MQ_BUTTON_RIGHT)) {
+      o.currentText = t;
+      p.drawControl (QStyle::CE_ComboBoxLabel, o);
+      return;
+    }
+    QRect r = style ()->subControlRect (QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, this);
+    p.drawItemText (r.adjusted (1, 0, -1, 0), Qt::AlignRight | Qt::AlignVCenter, palette (), isEnabled (), t,
+                    QPalette::ButtonText);
+  }
+};
+
+/* a scroll bar showing the toolkit's thumb; the toolkit scrolls */
+class ScrollBar : public QScrollBar {
+public:
+  MqButton *rec;
+  int thumb_pos = 0, thumb_len = 1, pressed = 0;
+  ScrollBar (MqButton *r, QWidget *parent) : QScrollBar (parent), rec (r)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setContextMenuPolicy (Qt::PreventContextMenu);
+  }
+  /* the bar laid out from (0, 0); without arrows they are off the widget's ends */
+  int option (QStyleOptionSlider &o)
+  {
+    bool v = orientation () == Qt::Vertical;
+    initStyleOption (&o);
+    o.state.setFlag (QStyle::State_Enabled, isEnabled ());
+    int off = 0;
+    if (rec->flags & MQ_BUTTON_NO_ARROWS) {
+      QStyleOptionSlider t = o;
+      mq_scrollbar_option (t, v ? width () : 1000, v ? 1000 : height (), v, 0, 1, 0);
+      QRect g = style ()->subControlRect (QStyle::CC_ScrollBar, &t, QStyle::SC_ScrollBarGroove, this);
+      off = v ? g.y () : g.x ();
+    }
+    mq_scrollbar_option (o, width () + (v ? 0 : 2 * off), height () + (v ? 2 * off : 0), v,
+                         thumb_pos + off, thumb_len, pressed);
+    return off;
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override { focus_toolkit_window (this); e->ignore (); }
+  void mouseMoveEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { e->ignore (); }
+  void wheelEvent (QWheelEvent *e) override { e->ignore (); }
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    QStyleOptionSlider o;
+    bool v = orientation () == Qt::Vertical;
+    int off = option (o);
+    if (!pressed && underMouse () && isEnabled ()) {
+      o.state |= QStyle::State_MouseOver;
+      o.activeSubControls = style ()->hitTestComplexControl (
+        QStyle::CC_ScrollBar, &o, mapFromGlobal (QCursor::pos ()) + (v ? QPoint (0, off) : QPoint (off, 0)), this);
+    }
+    p.translate (v ? 0 : -off, v ? -off : 0);
+    style ()->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, this);
+  }
+};
+
+/* one tab of a toolkit's tab folder */
+class Tab : public QAbstractButton {
+public:
+  MqButton *rec;
+  Tab (MqButton *r, QWidget *parent) : QAbstractButton (parent), rec (r)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setCheckable (true);
+    setAttribute (Qt::WA_Hover);
+  }
+protected:
+  void nextCheckState () override {}
+  void mousePressEvent (QMouseEvent *e) override { focus_toolkit_window (this); e->ignore (); }
+  void mouseMoveEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { e->ignore (); }
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    QStyleOptionTab o;
+    o.initFrom (this);
+    o.shape = rec->kind == MQ_BUTTON_TAB_TOP ? QTabBar::RoundedNorth : QTabBar::RoundedSouth;
+    o.position = QStyleOptionTab::Middle;
+    if (isChecked ()) o.state |= QStyle::State_Selected;
+    p.drawControl (QStyle::CE_TabBarTabShape, o);
+    /* the toolkit made the tab as wide as its text needs, not as Qt pads it */
+    p.drawItemText (rect ().adjusted (2, 0, -2, 0), Qt::AlignCenter | Qt::TextShowMnemonic, palette (), isEnabled (),
+                    text (), QPalette::WindowText);
+  }
+};
+
 void button_icon (MqButton *b)
 {
   QAbstractButton *w = b->button ();
@@ -1191,6 +1393,15 @@ MqButton *mq_button_new (Display *, Window parent, int kind)
   case MQ_BUTTON_CHECK: b->w = new Button<QCheckBox> (b, pw); break;
   case MQ_BUTTON_RADIO: b->w = new Button<QRadioButton> (b, pw); break;
   case MQ_BUTTON_COMBO: b->w = new Combo (b, pw); break;
+  case MQ_BUTTON_SELECT: b->w = new Select (b, pw); break;
+  case MQ_BUTTON_SCROLLBAR: b->w = new ScrollBar (b, pw); break;
+  case MQ_BUTTON_FIELD: b->w = new ValueField (pw); break;
+  case MQ_BUTTON_TAB_TOP:
+  case MQ_BUTTON_TAB_BOTTOM: b->w = new Tab (b, pw); break;
+  case MQ_BUTTON_ARROW_LEFT:
+  case MQ_BUTTON_ARROW_RIGHT:
+  case MQ_BUTTON_FAST_LEFT:
+  case MQ_BUTTON_FAST_RIGHT:
   case MQ_BUTTON_ARROW_UP:
   case MQ_BUTTON_ARROW_DOWN: b->w = new Arrow (b, pw); break;
   case MQ_BUTTON_SLIDER: b->w = new Slider (b, pw); break;
@@ -1274,6 +1485,11 @@ void mq_button_set_text (MqButton *b, const char *utf8)
     bar->setTextVisible (!b->text.isEmpty ());
     return;
   }
+  if (auto *e = qobject_cast<QLineEdit *> (b->w.data ())) {
+    e->setText (QString::fromUtf8 (b->text));
+    return;
+  }
+  if (b->kind == MQ_BUTTON_SELECT) { b->w->update (); return; }
   QAbstractButton *w = b->button ();
   if (!w) return;
   QString t = QString::fromUtf8 (b->text);
@@ -1281,6 +1497,8 @@ void mq_button_set_text (MqButton *b, const char *utf8)
   w->setText (t);
   w->setShortcut (QKeySequence ());   /* keys are the toolkit's */
 }
+
+int mq_button_text_width (MqButton *b) { return b && b->w ? b->w->sizeHint ().width () : 0; }
 
 void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int height, int mono)
 {
@@ -1302,8 +1520,10 @@ static void button_palette (MqButton *b)
     for (QPalette::ColorGroup g : { QPalette::Active, QPalette::Inactive }) {
       p.setColor (g, QPalette::ButtonText, rgb (b->color));
       p.setColor (g, QPalette::WindowText, rgb (b->color));
+      if (b->kind == MQ_BUTTON_FIELD) p.setColor (g, QPalette::Text, rgb (b->color));
     }
-  if (b->background >= 0) p.setColor (QPalette::Button, rgb (b->background));
+  if (b->background >= 0)
+    p.setColor (b->kind == MQ_BUTTON_FIELD ? QPalette::Base : QPalette::Button, rgb (b->background));
   b->w->setPalette (p);
   button_icon (b);
 }
@@ -1382,6 +1602,42 @@ void mq_button_set_progress (MqButton *b, int vertical, int length, int pos)
   w->setOrientation (vertical ? Qt::Vertical : Qt::Horizontal);
   w->setRange (0, qMax (1, length));
   w->setValue (qBound (0, pos, w->maximum ()));
+}
+
+void mq_button_set_scrollbar (MqButton *b, int vertical, int thumb_pos, int thumb_len, int pressed)
+{
+  if (!b || !b->w || b->kind != MQ_BUTTON_SCROLLBAR) return;
+  auto *w = static_cast<ScrollBar *> (b->w.data ());
+  Qt::Orientation dir = vertical ? Qt::Vertical : Qt::Horizontal;
+  if (w->orientation () == dir && w->thumb_pos == thumb_pos && w->thumb_len == thumb_len && w->pressed == pressed)
+    return;
+  w->setOrientation (dir);
+  w->thumb_pos = thumb_pos;
+  w->thumb_len = thumb_len;
+  w->pressed = pressed;
+  QStyleOptionSlider o;
+  w->option (o);
+  w->setRange (0, o.maximum);
+  w->setPageStep (o.pageStep);
+  w->setValue (o.sliderValue);
+  w->update ();
+}
+
+int mq_button_popup (MqButton *b, const MqListItem *items, int n, int current)
+{
+  if (!b || !b->w || b->kind != MQ_BUTTON_SELECT || n <= 0) return -1;
+  auto *w = static_cast<Select *> (b->w.data ());
+  if (w->loop) return -1;
+  w->clear ();
+  for (int i = 0; i < n; i++) {
+    if (items[i].flags & MQ_ITEM_SEPARATOR) { w->insertSeparator (i); continue; }
+    w->addItem (QString::fromUtf8 (items[i].text ? items[i].text : ""));
+    if (items[i].flags & MQ_ITEM_DISABLED)
+      if (auto *m = qobject_cast<QStandardItemModel *> (w->model ())) m->item (i)->setEnabled (false);
+  }
+  w->setCurrentIndex (current >= 0 && current < n ? current : -1);
+  int r = w->run ();   /* b may be gone now */
+  return r >= 0 && r < n ? r : -1;
 }
 
 int mq_button_slider_handle (MqButton *b)

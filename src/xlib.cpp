@@ -1427,8 +1427,11 @@ static void xwindows_at_exit ()
   if (!qApp) return;
   mq_exiting = true;
   QCoreApplication::sendPostedEvents (nullptr, QEvent::DeferredDelete);
-  for (QWidget *tl : QApplication::topLevelWidgets ())
-    if (MqXWindow::of (tl)) delete tl;
+  /* one may take others with it (a combo box's list is a window too) */
+  QList<QPointer<QWidget>> tops;
+  for (QWidget *tl : QApplication::topLevelWidgets ()) tops << tl;
+  for (const QPointer<QWidget> &tl : tops)
+    if (tl && MqXWindow::of (tl)) delete tl.data ();
 }
 
 /* Qt statics created later (a QFileDialog's, mq_file_dialog) are
@@ -4469,34 +4472,20 @@ extern "C" void mq_style_draw (Display *, Drawable d, GC gc, int kind, int state
   }
 }
 
-extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
-                                         int vertical, int thumb_pos, int thumb_len, int pressed, int state)
+/* a scroll bar w x h at (0, 0) with the thumb where a toolkit has its own
+ * (from the bar's start); also for MqButton's (mq_widgets.cpp) */
+void mq_scrollbar_option (QStyleOptionSlider &o, int w, int h, int vertical, int thumb_pos, int thumb_len,
+                          int pressed)
 {
-  if (w <= 0 || h <= 0) return;
-  mq_ensure_app ();
-  GcPainter g (d, gc, true);
-  if (!g.ok) return;
-  QPainter &p = g.p;
-  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
-  p.setRenderHint (QPainter::Antialiasing, true);
-  p.setBrush (Qt::NoBrush);
-  p.setPen (Qt::NoPen);
-  QStyle *st = QApplication::style ();
-  QStyleOptionSlider o;
-  /* Qt lays a scroll bar's parts out from (0, 0): draw it there */
-  p.translate (x, y);
   o.rect = QRect (0, 0, w, h);
-  o.palette = QApplication::palette ();
   o.orientation = vertical ? Qt::Vertical : Qt::Horizontal;
-  o.state = QStyle::State_None;
-  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
-  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
-  if (!vertical) o.state |= QStyle::State_Horizontal;
+  o.state.setFlag (QStyle::State_Horizontal, !vertical);
   o.subControls = QStyle::SC_All;
+  o.activeSubControls = QStyle::SC_None;
   /* pick range and page so that Qt's thumb is the toolkit's: in pixel
    * units of Qt's groove, page = thumb length, value = thumb offset */
   o.minimum = 0; o.maximum = 1; o.pageStep = 1; o.singleStep = 1; o.sliderPosition = o.sliderValue = 0;
-  QRect groove = st->subControlRect (QStyle::CC_ScrollBar, &o, QStyle::SC_ScrollBarGroove, nullptr);
+  QRect groove = QApplication::style ()->subControlRect (QStyle::CC_ScrollBar, &o, QStyle::SC_ScrollBarGroove, nullptr);
   int glen = vertical ? groove.height () : groove.width ();
   int gstart = vertical ? groove.y () : groove.x ();
   int len = qBound (1, thumb_len, qMax (1, glen));
@@ -4514,7 +4503,29 @@ extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, in
   default: break;
   }
   if (pressed) o.state |= QStyle::State_Sunken;
-  st->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
+}
+
+extern "C" void mq_style_draw_scrollbar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
+                                         int vertical, int thumb_pos, int thumb_len, int pressed, int state)
+{
+  if (w <= 0 || h <= 0) return;
+  mq_ensure_app ();
+  GcPainter g (d, gc, true);
+  if (!g.ok) return;
+  QPainter &p = g.p;
+  p.setCompositionMode (QPainter::CompositionMode_SourceOver);
+  p.setRenderHint (QPainter::Antialiasing, true);
+  p.setBrush (Qt::NoBrush);
+  p.setPen (Qt::NoPen);
+  QStyleOptionSlider o;
+  /* Qt lays a scroll bar's parts out from (0, 0): draw it there */
+  p.translate (x, y);
+  o.palette = QApplication::palette ();
+  o.state = QStyle::State_None;
+  if (!(state & MQ_STYLE_DISABLED)) o.state |= QStyle::State_Enabled;
+  if (state & MQ_STYLE_HOVER) o.state |= QStyle::State_MouseOver;
+  mq_scrollbar_option (o, w, h, vertical, thumb_pos, thumb_len, pressed);
+  QApplication::style ()->drawComplexControl (QStyle::CC_ScrollBar, &o, &p, nullptr);
 }
 
 extern "C" void mq_style_draw_title_bar (Display *, Drawable d, GC gc, int x, int y, int w, int h,
