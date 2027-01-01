@@ -40,6 +40,7 @@
 
 /* motif-on-qt: Qt's buttons and field for counters (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 /* Give each component a name. parts are numbered 01 4 23, i.e. OB0 is the
@@ -66,23 +67,13 @@ enum {
 static void
 draw_counter( FL_OBJECT * ob )
 {
+    static const int part[ 4 ] = { OB0, OB1, OB2, OB3 };
+    static const int kind[ 4 ] = { MQ_BUTTON_FAST_LEFT, MQ_BUTTON_ARROW_LEFT,
+                                   MQ_BUTTON_ARROW_RIGHT, MQ_BUTTON_FAST_RIGHT };
     char str[ 64 ];
     int i,
-        btype[ 5 ];
+        st = ob->active ? 0 : MQ_STYLE_DISABLED;
     FLI_COUNTER_SPEC *sp = ob->spec;
-
-    /* Compute boxtypes if pushed */
-
-    for ( i = 0; i < 5; i++ )
-        if (    ob->pushed
-             && FL_IS_UPBOX( ob->boxtype )
-             && ( sp->mouseobj & ( 1 << i ) ) )
-            btype[i] = FL_TO_DOWNBOX( ob->boxtype );
-        else
-            btype[ i ] = ob->boxtype;
-
-    if ( btype[ 4 ] == FL_UP_BOX )
-        btype[ 4 ] = FL_DOWN_BOX;
 
     /* Compute sizes. Must not leave any gaps otherwise double buffering will
        not work correctly */
@@ -116,87 +107,46 @@ draw_counter( FL_OBJECT * ob )
     else
         sprintf( str, "%.*f", sp->prec, sp->val );
 
-    /* motif-on-qt: Qt's look, in the same places */
+    /* motif-on-qt: Qt's arrow buttons and text field, in the same places
+       (painted in Qt's style where xfq_btn.c says so) */
 
-    if ( FL_IS_UPBOX( ob->boxtype ) )
+    for ( i = 0; i < 4; i++ )
     {
-        static const int part[ 4 ] = { OB0, OB1, OB2, OB3 };
-        int st = ob->active ? 0 : MQ_STYLE_DISABLED;
+        int down = ob->pushed && sp->mouseobj & part[ i ],
+            fast = i == 0 || i == 3,
+            aw,
+            k;
+        MqButton *b;
 
-        for ( i = 0; i < 4; i++ )
+        if ( ob->type != FL_NORMAL_COUNTER && fast )
+            continue;
+        if ( ( b = xfq_btn_part( ob, i + 1, kind[ i ] ) ) )
         {
-            int aw, k;
-
-            if (    ! ( sp->draw_type & part[ i ] )
-                 || ( ob->type != FL_NORMAL_COUNTER && ( i == 0 || i == 3 ) ) )
-                continue;
-            xfq_draw( MQ_STYLE_BUTTON,
-                      st | ( btype[ i ] != ob->boxtype ? MQ_STYLE_SUNKEN : 0 ),
-                      sp->xx[ i ], ob->y, sp->ww[ i ], ob->h, xfq_rgb( ob->col1 ) );
-            aw = FL_min( sp->ww[ i ] / 2, ob->h / 2 );
-            for ( k = 0; k < ( i == 0 || i == 3 ? 2 : 1 ); k++ )
-                xfq_draw( i < 2 ? MQ_STYLE_ARROW_LEFT : MQ_STYLE_ARROW_RIGHT, st,
-                          sp->xx[ i ] + ( sp->ww[ i ] - aw ) / 2
-                          + ( i == 0 || i == 3 ? ( k ? aw / 3 : - aw / 3 ) : 0 ),
-                          ob->y + ( ob->h - aw ) / 2, aw, aw, -1 );
+            mq_button_set_background( b, xfq_rgb( ob->col1 ) );
+            xfq_btn_show( ob, b, down ? MQ_BUTTON_DOWN : 0,
+                          sp->xx[ i ], ob->y, sp->ww[ i ], ob->h );
+            continue;
         }
-        if ( sp->draw_type & OB4 )
-        {
-            xfq_draw( MQ_STYLE_FIELD, st, sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h,
-                      xfq_rgb( ob->col1 ) );
-            fl_set_text_clipping( sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h );
-            fl_draw_text( FL_ALIGN_CENTER, sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h,
-                          ob->lcol, ob->lstyle, ob->lsize, str );
-            fl_unset_text_clipping( );
-        }
-        if ( sp->draw_type == ALL )
-            fl_draw_object_label_outside( ob );
-        sp->draw_type = ALL;
-        return;
+        if ( ! ( sp->draw_type & part[ i ] ) )
+            continue;
+        xfq_draw( MQ_STYLE_BUTTON, st | ( down ? MQ_STYLE_SUNKEN : 0 ),
+                  sp->xx[ i ], ob->y, sp->ww[ i ], ob->h, xfq_rgb( ob->col1 ) );
+        aw = FL_min( sp->ww[ i ] / 2, ob->h / 2 );
+        for ( k = 0; k < 1 + fast; k++ )
+            xfq_draw( i < 2 ? MQ_STYLE_ARROW_LEFT : MQ_STYLE_ARROW_RIGHT, st,
+                      sp->xx[ i ] + ( sp->ww[ i ] - aw ) / 2
+                      + ( fast ? ( k ? aw / 3 : - aw / 3 ) : 0 ),
+                      ob->y + ( ob->h - aw ) / 2, aw, aw, -1 );
     }
-
-    /* Only draw the parts that need to be drawn  */
-
-    if ( ob->type == FL_NORMAL_COUNTER && sp->draw_type & OB0 )
+    if (    ! xfq_field( ob, 0, sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h, str )
+         && sp->draw_type & OB4 )
     {
-        fl_draw_box( btype[ 0 ], sp->xx[ 0 ], ob->y, sp->ww[ 0 ], ob->h,
-                     ob->col1, ob->bw );
-        fl_draw_text( FL_ALIGN_CENTER, sp->xx[ 0 ], ob->y, sp->ww[ 0 ], ob->h,
-                      ob->col2, 0, 0, "@#<<" );
-    }
-
-    if ( sp->draw_type & OB1 )
-    {
-        fl_draw_box( btype[ 1 ], sp->xx[ 1 ], ob->y, sp->ww[ 1 ], ob->h,
-                     ob->col1, ob->bw );
-        fl_draw_text( FL_ALIGN_CENTER, sp->xx[ 1 ], ob->y, sp->ww[ 1 ], ob->h,
-                      ob->col2, 0, 0, "@#<" );
-    }
-
-    if ( sp->draw_type & OB4 )
-    {
-        fl_draw_box( btype[ 4 ], sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h,
-                     ob->col1, ob->bw );
+        xfq_draw( MQ_STYLE_FIELD, st, sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h,
+                  xfq_rgb( ob->col1 ) );
         fl_set_text_clipping( sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h );
         fl_draw_text( FL_ALIGN_CENTER, sp->xx[ 4 ], ob->y, sp->ww[ 4 ], ob->h,
                       ob->lcol, ob->lstyle, ob->lsize, str );
         fl_unset_text_clipping( );
-    }
-
-    if ( sp->draw_type & OB2 )
-    {
-        fl_draw_box( btype[ 2 ], sp->xx[ 2 ], ob->y, sp->ww[ 2 ], ob->h,
-                     ob->col1, ob->bw );
-        fl_draw_text( FL_ALIGN_CENTER, sp->xx[ 2 ], ob->y, sp->ww[ 2 ], ob->h,
-                      ob->col2, 0, 0, "@#>" );
-    }
-
-    if ( ob->type == FL_NORMAL_COUNTER && sp->draw_type & OB3 )
-    {
-        fl_draw_box( btype[ 3 ], sp->xx[ 3 ], ob->y, sp->ww[ 3 ], ob->h,
-                     ob->col1, ob->bw );
-        fl_draw_text( FL_ALIGN_CENTER, sp->xx[ 3 ], ob->y, sp->ww[ 3 ], ob->h,
-                      ob->col2, 0, 0, "@#>>" );
     }
 
     if ( sp->draw_type == ALL )
@@ -328,43 +278,6 @@ timeoutCB( int    val  FL_UNUSED_ARG,
            void * data )
 {
     ( ( FLI_COUNTER_SPEC * ) data )->timeout_id = -1;
-}
-
-
-/***************************************
- * Show which button is active by highlighting the button
- ***************************************/
-
-static void
-show_focus_obj( FL_OBJECT * ob,
-                FL_Coord    mx,
-                FL_Coord    my )
-{
-    FLI_COUNTER_SPEC *sp = ob->spec;
-    unsigned int oldobj = sp->mouseobj;
-
-    calc_mouse_obj( ob, mx, my );
-
-    /* If same object, do nothing */
-
-    if ( sp->mouseobj == oldobj )
-        return;
-
-    if ( sp->mouseobj && sp->mouseobj != OB4 && sp->mouseobj != oldobj )
-    {
-        FL_COLOR old = ob->col1;
-        sp->draw_type = sp->mouseobj;
-        ob->col1 = FL_MCOL;
-        fl_redraw_object( ob );
-        sp->draw_type = oldobj;
-        ob->col1 = old;
-        fl_redraw_object( ob );
-    }
-    else if ( ( sp->mouseobj == NONE || sp->mouseobj == OB4 ) && oldobj )
-    {
-        sp->draw_type = oldobj;
-        fl_redraw_object( ob );
-    }
 }
 
 
@@ -522,7 +435,7 @@ handle_counter( FL_OBJECT * ob,
                 break;
 
             ret |= handle_mouse( ob, event, mx, my );
-            show_focus_obj( ob, mx, my );
+            calc_mouse_obj( ob, mx, my );
             if ( sp->start_val != sp->val )
                 ret |= FL_RETURN_CHANGED;
             break;
@@ -530,10 +443,18 @@ handle_counter( FL_OBJECT * ob,
         case FL_MOTION:
         case FL_ENTER:
         case FL_LEAVE:
-            show_focus_obj( ob, mx, my );
+            /* motif-on-qt: Qt shows hovering; a button held follows the mouse */
+            {
+                unsigned int old = sp->mouseobj;
+
+                calc_mouse_obj( ob, mx, my );
+                if ( ob->pushed && sp->mouseobj != old )
+                    fl_redraw_object( ob );
+            }
             break;
 
         case FL_FREEMEM:
+            xfq_btn_forget( ob );       /* motif-on-qt */
             fl_free( ob->spec );
             break;
     }

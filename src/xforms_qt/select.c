@@ -26,6 +26,7 @@
 
 /* motif-on-qt: Qt's combo boxes for selects (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 static void timeout_cb( int, void * );
@@ -36,32 +37,6 @@ static FL_POPUP_RETURN * find_last_item( FL_OBJECT * );
 static FL_POPUP_RETURN * find_next_item( FL_OBJECT * );
 static FL_POPUP_RETURN * find_prev_item( FL_OBJECT * );
 static void draw_select( FL_OBJECT * );
-
-/* motif-on-qt: a select as Qt's combo box */
-static void
-xfq_draw_select( FL_OBJECT  * obj,
-                 const char * label,
-                 int          align,
-                 FL_COLOR     color,
-                 int          style,
-                 int          size )
-{
-    int rx, ry, rw, rh;
-
-    xfq_draw( MQ_STYLE_COMBO, ( obj->pushed ? MQ_STYLE_SUNKEN : 0 )
-                              | ( obj->belowmouse ? MQ_STYLE_HOVER : 0 )
-                              | ( obj->active ? 0 : MQ_STYLE_DISABLED ),
-              obj->x, obj->y, obj->w, obj->h, xfq_rgb( obj->col1 ) );
-    mq_style_combo_text_rect( obj->x, obj->y, obj->w, obj->h, &rx, &ry, &rw, &rh );
-    if ( label && *label )
-    {
-        fl_set_text_clipping( rx, ry, rw, rh );
-        fl_draw_text( align, rx, ry, rw, rh, color, style, size, label );
-        fl_unset_text_clipping( );
-    }
-}
-static void draw_droplist( FL_OBJECT * );
-
 
 #define IS_ACTIVATABLE( e )                                               \
     (     ( e )->type != FL_POPUP_LINE                                    \
@@ -955,10 +930,7 @@ handle_select( FL_OBJECT * obj,
             break;
 
         case FL_DRAW :
-            if ( obj->type != FL_DROPLIST_SELECT )
-                draw_select( obj );
-            else
-                draw_droplist( obj );
+            draw_select( obj );
             /* fall through */
 
         case FL_DRAWLABEL :
@@ -1024,6 +996,7 @@ handle_select( FL_OBJECT * obj,
             break;
 
         case FL_FREEMEM :
+            xfq_btn_forget( obj );      /* motif-on-qt */
             if ( sp && sp->popup )
                 fl_popup_delete( sp->popup );
             fli_safe_free( obj->spec );
@@ -1031,6 +1004,57 @@ handle_select( FL_OBJECT * obj,
     }
 
     return sret;
+}
+
+
+/***************************************
+ * motif-on-qt: the entries in the combo box's own list, or as a menu if
+ * the program made them more than that (check marks, sub-popups)
+ ***************************************/
+
+static FL_POPUP_RETURN *
+select_popup( FL_OBJECT * obj )
+{
+    FLI_SELECT_SPEC *sp = obj->spec;
+    MqButton *b = xfq_btn( obj, MQ_BUTTON_SELECT );
+    FL_POPUP_ENTRY *e,
+                   **entry;
+    MqListItem *it;
+    int n = 0,
+        current = -1,
+        i,
+        r;
+
+    for ( e = sp->popup->entries; e != NULL; e = e->next, n++ )
+        if ( e->type != FL_POPUP_NORMAL && e->type != FL_POPUP_LINE )
+            b = NULL;
+    if ( ! b || ! n )
+        return fl_popup_do( sp->popup );
+
+    it = fl_calloc( n, sizeof *it );
+    entry = fl_calloc( n, sizeof *entry );
+    for ( n = 0, e = sp->popup->entries; e != NULL; e = e->next )
+    {
+        if ( e->state & FL_POPUP_HIDDEN )
+            continue;
+        if ( e->type == FL_POPUP_LINE )
+            it[ n ].flags = MQ_ITEM_SEPARATOR;
+        else
+        {
+            it[ n ].text = xfq_utf8( e->label, -1, -1 );
+            it[ n ].flags = e->state & FL_POPUP_DISABLED ? MQ_ITEM_DISABLED : 0;
+            if ( sp->sel && sp->sel->entry == e )
+                current = n;
+        }
+        entry[ n++ ] = e;
+    }
+    r = mq_button_popup( b, it, n, current );
+    e = r >= 0 ? entry[ r ] : NULL;
+    for ( i = 0; i < n; i++ )
+        free( ( char * ) it[ i ].text );
+    fl_free( it );
+    fl_free( entry );
+    return xfq_popup_chosen( e );
 }
 
 
@@ -1066,7 +1090,7 @@ handle_push( FL_OBJECT * obj,
                                        obj->form->y + obj->y + obj->h );
         }
 
-        if ( ( ret = fl_popup_do( sp->popup ) ) != NULL )
+        if ( ( ret = select_popup( obj ) ) != NULL )
             sp->sel = ret;
         obj->pushed = 0;
     }
@@ -1176,153 +1200,40 @@ find_prev_item( FL_OBJECT * obj )
 
 
 /***************************************
- * Draws select objects of type FL_NORMAL_SELECT and FL_MENU_SELECT
+ * motif-on-qt: every select is a Qt combo box showing the item (painted in
+ * Qt's style where xfq_btn.c says so)
  ***************************************/
 
 static void
 draw_select( FL_OBJECT * obj )
 {
-    FL_COLOR color;
     FLI_SELECT_SPEC *sp = obj->spec;
-    int bw = FL_abs( obj->bw ) + ( obj->bw > 0 );
-    int box_w = 0;
+    const char *t = sp->sel && sp->sel->label ? sp->sel->label : "";
+    MqButton *b = xfq_btn( obj, MQ_BUTTON_SELECT );
 
-    color = ( obj->belowmouse && sp->popup ) ? obj->col2 : obj->col1;
-
-    /* motif-on-qt: Qt's combo box with the item in its text area */
-
-    if ( ( FL_IS_UPBOX( obj->boxtype ) || obj->boxtype == FL_ROUNDED_BOX ) )
+    if ( b )
     {
-        xfq_draw_select( obj, sp->sel ? sp->sel->label : NULL, sp->align,
-                         sp->color, sp->style, sp->size );
-        return;
-    }
+        char *u = xfq_utf8( t, -1, -1 );
 
-    /* Draw the box of the object, possibly lowered if the object is pushed */
-
-    if ( FL_IS_UPBOX( obj->boxtype ) && obj->pushed )
-        fl_draw_box( FL_TO_DOWNBOX( obj->boxtype ), obj->x, obj->y, obj->w,
-                     obj->h, color, obj->bw );
-    else
-        fl_draw_box( obj->boxtype, obj->x, obj->y, obj->w, obj->h, color,
-                     obj->bw );
-
-    /* The FL_MENU_SELECT type has a small raised box on the right hand
-       side */
-
-    if ( obj->type == FL_MENU_SELECT )
-    {
-        int box_h  =   FL_max( 6 + ( obj->bw > 0 ), 0.1 * obj->h ),
-            box_bw = - FL_max( bw - ( obj->bw > 0 ), 1 );
-
-        box_w = FL_max( 0.11 * obj->w, 13 );
-
-        if (    box_w <= obj->w - 2 * bw
-             && box_h <= obj->h - 2 * bw
-             && box_w >= 2 * box_bw
-             && box_h >= 2 * box_bw )
-        {
-            int box_x = obj->x + obj->w -box_w - bw - 2;
-            int box_y = obj->y + ( obj->h - box_h ) / 2;
-
-            fl_draw_box( FL_UP_BOX, box_x, box_y, box_w, box_h, obj->col1,
-                         box_bw );
-
-            box_w += 3;
-        }
-    }
-
-    if ( sp->sel && sp->sel->label && *sp->sel->label )
-    {
-        fl_set_text_clipping( obj->x + bw, obj->y + bw,
-                              obj->w - box_w - 2 * bw, obj->h - 2 * bw );
-        fl_draw_text( sp->align, obj->x + bw, obj->y + bw,
-                      obj->w - box_w - 2 * bw, obj->h - 2 * bw,
-                      sp->color, sp->style, sp->size, sp->sel->label );
-        fl_unset_text_clipping( );
-    }
-}
-
-
-/***************************************
- * Draws select objects of type FL_DROPLIST_SELECT
- ***************************************/
-
-static void
-draw_droplist( FL_OBJECT * obj )
-{
-    int box_x = obj->x,
-        box_y = obj->y,
-        box_w,
-        box_h,
-        button_x,
-        button_y,
-        button_w,
-        button_h;
-    FL_COLOR color;
-    FLI_SELECT_SPEC *sp = obj->spec;
-    int bw = FL_abs( obj->bw ) + ( obj->bw > 0 );
-
-    /* Calculate the size of the box with the arrow - if the object is
-       higher than wide place it below the text of the currently selected
-       item */
-
-    if ( obj->w >= obj->h )
-    {
-        button_x = obj->x + obj->w - obj->h;
-        button_y = obj->y;
-        button_w = button_h = obj->h;
-        box_w = obj->w - obj->h;
-        box_h = obj->h;
+        xfq_btn_font( obj, b, sp->style, sp->size );
+        mq_button_set_text( b, u );
+        mq_button_set_color( b, sp->color == FL_BLACK ? -1 : xfq_rgb( sp->color ) );
+        mq_button_set_background( b, xfq_rgb( obj->col1 ) );
+        xfq_btn_show( obj, b, sp->align & FL_ALIGN_RIGHT ? MQ_BUTTON_RIGHT : 0,
+                      obj->x, obj->y, obj->w, obj->h );
+        free( u );
     }
     else
     {
-        button_x = obj->x;
-        button_y = obj->y + obj->h - obj->w;
-        button_w = button_h = obj->w;
-        box_w = obj->w;
-        box_h = obj->h - obj->w;
-    }
+        int rx, ry, rw, rh;
 
-    color = ( obj->belowmouse && sp->popup ) ? obj->col2 : obj->col1;
-
-    if ( FL_IS_UPBOX( obj->boxtype ) && obj->w >= obj->h )
-    {
-        xfq_draw_select( obj, sp->sel ? sp->sel->label : NULL, sp->align,
-                         sp->color, sp->style, sp->size );
-        return;
-    }
-
-    /* Draw the box for the text of the selected item */
-
-    fl_draw_box( obj->boxtype, box_x, box_y, box_w, box_h, obj->col1,
-                 obj->bw );
-
-    /* Draw the box for the arrow button, possibly lowered if the object is
-       pushed */
-
-    if ( FL_IS_UPBOX( obj->boxtype ) && obj->pushed )
-        fl_draw_box( FL_TO_DOWNBOX( obj->boxtype ), button_x, button_y,
-                     button_w, button_h, color, obj->bw );
-    else
-        fl_draw_box( obj->boxtype, button_x, button_y, button_w, button_h,
-                     color, obj->bw );
-
-    /* Draw the arrow */
-
-    fl_draw_text( FL_ALIGN_CENTER, button_x + bw, button_y + bw,
-                  button_w - 2 * bw, button_h - 2 * bw, sp->color, 0, 0,
-                  "@#2->" );
-
-    /* Draw the text of the currently selected item */
-
-    if ( sp->sel && sp->sel->label && *sp->sel->label )
-    {
-        fl_set_text_clipping( box_x + bw, box_y + bw,
-                              box_w - 2 * bw, box_h - 2 * bw );
-        fl_draw_text( sp->align, box_x + bw, box_y + bw,
-                      box_w - 2 * bw, box_h - 2 * bw,
-                      sp->color, sp->style, sp->size, sp->sel->label );
+        xfq_draw( MQ_STYLE_COMBO, ( obj->pushed ? MQ_STYLE_SUNKEN : 0 )
+                                  | ( obj->belowmouse ? MQ_STYLE_HOVER : 0 )
+                                  | ( obj->active ? 0 : MQ_STYLE_DISABLED ),
+                  obj->x, obj->y, obj->w, obj->h, xfq_rgb( obj->col1 ) );
+        mq_style_combo_text_rect( obj->x, obj->y, obj->w, obj->h, &rx, &ry, &rw, &rh );
+        fl_set_text_clipping( rx, ry, rw, rh );
+        fl_draw_text( sp->align, rx, ry, rw, rh, sp->color, sp->style, sp->size, t );
         fl_unset_text_clipping( );
     }
 }

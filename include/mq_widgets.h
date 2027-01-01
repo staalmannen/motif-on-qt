@@ -217,7 +217,16 @@ enum {   /* kinds */
   MQ_BUTTON_ARROW_UP,      /* a small button with an arrow */
   MQ_BUTTON_ARROW_DOWN,
   MQ_BUTTON_SLIDER,        /* a slider: mq_button_set_slider */
-  MQ_BUTTON_PROGRESS       /* a progress bar: mq_button_set_progress */
+  MQ_BUTTON_PROGRESS,      /* a progress bar: mq_button_set_progress */
+  MQ_BUTTON_ARROW_LEFT,
+  MQ_BUTTON_ARROW_RIGHT,
+  MQ_BUTTON_FAST_LEFT,     /* two arrows */
+  MQ_BUTTON_FAST_RIGHT,
+  MQ_BUTTON_FIELD,         /* a text field that only shows its text, centred */
+  MQ_BUTTON_SELECT,        /* a combo box showing its text; the toolkit opens its list: mq_button_popup */
+  MQ_BUTTON_SCROLLBAR,     /* a scroll bar: mq_button_set_scrollbar */
+  MQ_BUTTON_TAB_TOP,       /* a tab above or below its page; MQ_BUTTON_CHECKED: the current one */
+  MQ_BUTTON_TAB_BOTTOM
 };
 enum {   /* mq_button_set_flags */
   MQ_BUTTON_DOWN = 1 << 0,
@@ -228,7 +237,10 @@ enum {   /* mq_button_set_flags */
   MQ_BUTTON_MENU = 1 << 5,       /* a menu arrow */
   MQ_BUTTON_FOCUS = 1 << 6,      /* the toolkit's keyboard focus is here */
   MQ_BUTTON_BOLD = 1 << 7,
-  MQ_BUTTON_NO_LABEL = 1 << 8    /* combo box: the arrow only */
+  MQ_BUTTON_NO_LABEL = 1 << 8,   /* combo box: the arrow only */
+  MQ_BUTTON_MNEMONIC = 1 << 9,   /* an & in the text underlines the next letter (&& is an &) */
+  MQ_BUTTON_NO_ARROWS = 1 << 10,   /* scroll bar: only the groove and the thumb */
+  MQ_BUTTON_RIGHT = 1 << 11        /* MQ_BUTTON_SELECT: its text at the right */
 };
 MqButton *mq_button_new (Display *dpy, Window parent, int kind);
 void mq_button_destroy (MqButton *b);
@@ -240,9 +252,12 @@ void mq_button_set_name (MqButton *b, const char *name);   /* its Qt object name
 void mq_button_set_flags (MqButton *b, int flags);
 int mq_button_flags (MqButton *b);
 void mq_button_set_text (MqButton *b, const char *utf8);
+int mq_button_text_width (MqButton *b);   /* the width it needs to show its text whole */
 /* ARGB pixels (copied), or NULL; mono: drawn in the text colour */
 void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int height, int mono);
 void mq_button_set_color (MqButton *b, long text);   /* 0xRRGGBB, -1: Qt's */
+void mq_button_set_background (MqButton *b, long color);   /* of a button, the same way */
+void mq_button_set_font (MqButton *b, int pixels, int bold, int italic);   /* 0: Qt's size */
 /* a combo box's entries (text and icon count) and the one shown */
 void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int current);
 /* combo box: the user picked entry (called inside Qt's event processing) */
@@ -255,6 +270,13 @@ void mq_button_set_notify (MqButton *b, MqButtonNotify notify, void *data);
 void mq_button_set_slider (MqButton *b, int vertical, int length, int pos, int ticks);
 /* a progress bar (no text) filled for pos of length, from the left or bottom */
 void mq_button_set_progress (MqButton *b, int vertical, int length, int pos);
+/* a scroll bar with the thumb at thumb_pos (from the bar's start), thumb_len
+ * long; pressed: the part held (MQ_SCROLL_*, mq_style.h), or 0 */
+void mq_button_set_scrollbar (MqButton *b, int vertical, int thumb_pos, int thumb_len, int pressed);
+/* opens the list of a MQ_BUTTON_SELECT with these entries (MQ_ITEM_DISABLED
+ * and MQ_ITEM_SEPARATOR count) on entry current (-1: none) and waits:
+ * returns the entry picked, or -1 */
+int mq_button_popup (MqButton *b, const MqListItem *items, int n, int current);
 /* the handle's length along the slider; the widget is length + this long */
 int mq_button_slider_handle (MqButton *b);
 int mq_button_slider_thickness (MqButton *b);   /* and across it, without ticks */

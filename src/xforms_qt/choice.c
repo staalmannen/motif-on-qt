@@ -39,6 +39,7 @@
 
 /* motif-on-qt: Qt's combo boxes (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 #define NO_TITLE_MASK      1
@@ -65,21 +66,68 @@ free_choice( FLI_CHOICE_SPEC * sp )
 
 
 /***************************************
- * Draws a choice object
+ * motif-on-qt: an item's text ("%%" is a '%') and what its type flags ask
+ * for: *line a line under it, *grey; returns 0 if it has any other flags
+ * (the text ends there). Free with fl_free().
+ ***************************************/
+
+static int
+item_text( const char * s,
+           char      ** text,
+           int        * line,
+           int        * grey )
+{
+    char *o = *text = fl_malloc( strlen( s ) + 1 );
+    int ok = 1;
+
+    *grey = 0;
+    *line = *s == '\010';
+    for ( s += *line; ok && *s; s++ )
+        if ( *s != '%' )
+            *o++ = *s;
+        else if ( *++s == '%' )
+            *o++ = '%';
+        else if ( *s == 'l' )
+            *line = 1;
+        else if ( *s == 'd' )
+            *grey = 1;
+        else
+            ok = 0;
+    *o = '\0';
+    return ok;
+}
+
+
+/***************************************
+ * motif-on-qt: every choice is a Qt combo box showing the item, and its
+ * list opens from do_pup() (painted in Qt's style where xfq_btn.c says so)
  ***************************************/
 
 static void
 draw_choice( FL_OBJECT * ob )
 {
-    FL_COLOR c1;
     FLI_CHOICE_SPEC *sp = ob->spec;
-    int absbw = FL_abs(ob->bw);
-    int off1 = 0,
-        off2 = 0;
+    MqButton *b = xfq_btn( ob, MQ_BUTTON_SELECT );
+    char *t = NULL;
+    int line,
+        grey;
 
-    c1 = ob->belowmouse ? FL_CHOICE_MCOL : ob->col1;
+    if ( sp->val > 0 && sp->val <= sp->numitems )
+        item_text( sp->items[ sp->val ], &t, &line, &grey );
 
-    if ( ( ob->boxtype == FL_UP_BOX || ob->boxtype == FL_ROUNDED_BOX ) )
+    if ( b )
+    {
+        char *u = xfq_utf8( t, -1, -1 );
+
+        xfq_btn_font( ob, b, sp->fontstyle, sp->fontsize );
+        mq_button_set_text( b, u );
+        mq_button_set_color( b, ob->col2 == FL_BLACK ? -1 : xfq_rgb( ob->col2 ) );
+        mq_button_set_background( b, xfq_rgb( ob->col1 ) );
+        xfq_btn_show( ob, b, sp->align & FL_ALIGN_RIGHT ? MQ_BUTTON_RIGHT : 0,
+                      ob->x, ob->y, ob->w, ob->h );
+        free( u );
+    }
+    else
     {
         int rx, ry, rw, rh;
 
@@ -87,135 +135,15 @@ draw_choice( FL_OBJECT * ob )
                                   | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
                   ob->x, ob->y, ob->w, ob->h, xfq_rgb( ob->col1 ) );
         mq_style_combo_text_rect( ob->x, ob->y, ob->w, ob->h, &rx, &ry, &rw, &rh );
-        off2 = ob->x + ob->w - ( rx + rw );    /* the arrow's part */
-    }
-    else
-    {
-    fl_draw_box( ob->boxtype, ob->x, ob->y, ob->w, ob->h, c1, ob->bw );
-
-    if ( ob->type == FL_NORMAL_CHOICE2 )
-    {
-        int dh = FL_max( 6 + ( ob->bw > 0 ), ob->h * 0.1 );
-        int dw = FL_max( 0.11 * ob->w, 13 );
-        int dbh = FL_max( absbw - 1, 1 );
-        int align = fl_to_outside_lalign( sp->align );
-
-        fl_draw_box( FL_UP_BOX,
-                     ob->x + ob->w - dw - absbw - 2,
-                     ob->y + ( ob->h - dh ) / 2,
-                     dw, dh, ob->col1, - dbh );
-
-        off1 = fl_is_center_lalign( align ) ? ( dw / 2 ) : 0;
-        off2 = align == FL_ALIGN_RIGHT ? dw : 0;
-    }
+        fl_set_text_clipping( rx, ry, rw, rh );
+        fl_draw_text( sp->align, rx, ry, rw, rh, ob->col2, sp->fontstyle,
+                      sp->fontsize, t ? t : "" );
+        fl_unset_text_clipping( );
     }
 
     fl_draw_text_beside( ob->align, ob->x, ob->y, ob->w, ob->h, ob->lcol,
                          ob->lstyle, ob->lsize, ob->label );
-
-    /* String can conceivably contain "type flags". need to get rid of them
-       on the fly */
-
-    if ( sp->val > 0 && sp->val <= sp->numitems )
-    {
-        char *str = fl_strdup( sp->items[ sp->val ] ),
-             *cc  = strchr( str, '%' );
-
-        if ( cc )
-        {
-            if ( cc[ 1 ] == '%' )
-                cc[ 1 ] = '\0';
-            else
-                cc[ 0 ] = '\0';
-        }
-
-        fl_set_text_clipping( ob->x + absbw, ob->y,
-                              ob->w - 2 * absbw, ob->h );
-        fl_draw_text( sp->align, ob->x - off1, ob->y, ob->w - off2,
-                      ob->h, ob->col2, sp->fontstyle, sp->fontsize,
-                      str + ( str && ( *str == '\010' ) ) );
-        fl_unset_text_clipping( );
-        fl_free( str );
-    }
-}
-
-
-/***************************************
- ***************************************/
-
-static void
-draw_droplist_choice( FL_OBJECT * ob )
-{
-    FL_COLOR c1;
-    FLI_CHOICE_SPEC *sp = ob->spec;
-    FL_Coord dw = ob->h,
-             dx = ob->w - dw,
-             bw;
-
-    c1 = sp->below ? FL_CHOICE_MCOL : ob->col1;
-    bw = ob->bw;
-    if ( bw > 0 )
-        bw -= ob->bw > 1;
-
-    /* motif-on-qt: Qt's combo box, the text left of its arrow */
-
-    if ( ( ob->boxtype == FL_UP_BOX || ob->boxtype == FL_ROUNDED_BOX ) )
-    {
-        int rx, ry, rw, rh;
-
-        xfq_draw( MQ_STYLE_COMBO, ( sp->pushed ? MQ_STYLE_SUNKEN : 0 )
-                                  | ( sp->below ? MQ_STYLE_HOVER : 0 )
-                                  | ( ob->active ? 0 : MQ_STYLE_DISABLED ),
-                  ob->x, ob->y, ob->w, ob->h, xfq_rgb( ob->col1 ) );
-        mq_style_combo_text_rect( ob->x, ob->y, ob->w, ob->h, &rx, &ry, &rw, &rh );
-        dx = rx + rw - ob->x;
-    }
-    else
-    {
-    /* Arrows */
-
-    fl_draw_box( sp->pushed ? FL_DOWN_BOX : FL_UP_BOX, ob->x + dx, ob->y,
-                 dw, ob->h, c1, bw );
-    if ( sp->no_title & ALIGN_BOTTOM_MASK )
-        fl_draw_text( FL_ALIGN_CENTER, ob->x + dx + 2, ob->y + 2,
-                      dw - 4, ob->h - 4,
-                      FL_BLACK, 0, 0, "@#8->" );
-    else
-        fl_draw_text( FL_ALIGN_CENTER, ob->x + dx + 2, ob->y + 2,
-                      dw - 4, ob->h - 4,
-                      FL_BLACK, 0, 0, "@#2->" );
-
-    /* Choice box */
-
-    fl_draw_box( ob->boxtype, ob->x, ob->y, dx, ob->h, ob->col1, ob->bw );
-    }
-    fl_draw_text_beside( ob->align, ob->x, ob->y, dx, ob->h, ob->lcol,
-                         ob->lstyle, ob->lsize, ob->label );
-
-    /* String can conceivably contain "type flags", need to get rid of them
-       on the fly */
-
-    if ( sp->val > 0 && sp->val <= sp->numitems )
-    {
-        char *str = fl_strdup( sp->items[ sp->val ] ),
-             *cc = strchr( str, '%' );
-
-        if ( cc )
-        {
-            if ( cc[ 1 ] == '%')
-                cc[ 1 ] = '\0';
-            else
-                cc[ 0 ] = '\0';
-        }
-
-        fl_set_text_clipping( ob->x + FL_abs( ob->bw ), ob->y,
-                              ob->w - 2 * FL_abs( ob->bw ), ob->h );
-        fl_draw_text( sp->align, ob->x, ob->y, dx, ob->h, ob->col2,
-                      sp->fontstyle, sp->fontsize,
-                      str + ( str && ( *str == '\010' ) ) );
-        fl_unset_text_clipping( );
-        fl_free( str );
-    }
+    fli_safe_free( t );
 }
 
 
@@ -266,6 +194,57 @@ set_next_entry( FLI_CHOICE_SPEC * sp,
 
 
 /***************************************
+ * motif-on-qt: opens the combo box's list, returns the item picked or -1;
+ * 0 if an item is more than a list shows (check marks, callbacks ...)
+ ***************************************/
+
+static int
+do_list( FL_OBJECT * ob )
+{
+    FLI_CHOICE_SPEC *sp = ob->spec;
+    MqButton *b = xfq_btn( ob, MQ_BUTTON_SELECT );
+    MqListItem *it;
+    int *val,
+        n = 0,
+        current = -1,
+        ok = b != NULL,
+        i,
+        r;
+
+    it = fl_calloc( 2 * sp->numitems, sizeof *it );
+    val = fl_calloc( 2 * sp->numitems, sizeof *val );
+
+    for ( i = 1; ok && i <= sp->numitems; i++ )
+    {
+        char *t;
+        int line,
+            grey;
+
+        ok =    item_text( sp->items[ i ], &t, &line, &grey )
+             && ! ( sp->mode[ i ] & ~ FL_PUP_GREY );
+        grey |= sp->mode[ i ] & FL_PUP_GREY;
+
+        if ( i == sp->val )
+            current = n;
+        it[ n ].text = xfq_utf8( t, -1, -1 );
+        it[ n ].flags = grey ? MQ_ITEM_DISABLED : 0;
+        val[ n++ ] = i;
+        if ( line && i < sp->numitems )
+            it[ n++ ].flags = MQ_ITEM_SEPARATOR;
+        fl_free( t );
+    }
+
+    r = ok ? mq_button_popup( b, it, n, current ) : -1;
+    r = ! ok ? 0 : r < 0 || ! val[ r ] ? -1 : val[ r ];
+    for ( i = 0; i < n; i++ )
+        free( ( char * ) it[ i ].text );
+    fl_free( it );
+    fl_free( val );
+    return r;
+}
+
+
+/***************************************
  ***************************************/
 
 static int
@@ -275,6 +254,16 @@ do_pup( FL_OBJECT * ob )
     FLI_CHOICE_SPEC *sp = ob->spec;
     int i,
         val;
+
+    if ( ( val = do_list( ob ) ) )
+    {
+        if ( val > 0 )
+        {
+            sp->val = val;
+            fl_redraw_object( ob );
+        }
+        return val;
+    }
 
     popup_id = fl_newpup( FL_ObjWin( ob ) );
 
@@ -311,14 +300,21 @@ do_pup( FL_OBJECT * ob )
 
     fl_setpup_softedge( popup_id, ob->bw < 0 );
 
+    /* motif-on-qt: a menu opens under the box, or above it */
+
     if ( sp->no_title & ALIGN_BOTTOM_MASK )
+    {
+        fl_setpup_position( ob->form->x + ob->x, ob->form->y + ob->y );
         fl_setpup_align_bottom( );
+    }
+    else
+        fl_setpup_position( ob->form->x + ob->x, ob->form->y + ob->y + ob->h );
 
     val = fl_dopup( popup_id );
 
     if ( val > 0 )
     {
-        sp->mode[ val ] = fl_getpup_mode( popup_id, i );
+        sp->mode[ val ] = fl_getpup_mode( popup_id, val );
         sp->modechange[ val ] = 1;
         sp->val = val;
     }
@@ -328,12 +324,6 @@ do_pup( FL_OBJECT * ob )
 }
 
 
-#define Within( x, y, w, h )   (    mx >= ( x )              \
-                                 && mx <= ( ( x ) + ( w ) )  \
-                                 && my >= ( y )              \
-                                 && my <= ( ( y ) + ( h ) ) )
-
-
 /***************************************
  * Handles an event, returns whether value has changed.
  ***************************************/
@@ -341,8 +331,8 @@ do_pup( FL_OBJECT * ob )
 static int
 handle_choice( FL_OBJECT * ob,
                int         event,
-               FL_Coord    mx,
-               FL_Coord    my,
+               FL_Coord    mx  FL_UNUSED_ARG,
+               FL_Coord    my  FL_UNUSED_ARG,
                int         key,
                void *      ev   FL_UNUSED_ARG )
 {
@@ -363,10 +353,7 @@ handle_choice( FL_OBJECT * ob,
             break;
 
         case FL_DRAW:
-            if ( ob->type == FL_DROPLIST_CHOICE )
-                draw_droplist_choice( ob );
-            else
-                draw_choice( ob );
+            draw_choice( ob );
             break;
 
         case FL_DRAWLABEL:
@@ -389,21 +376,11 @@ handle_choice( FL_OBJECT * ob,
             if ( key != FL_MBUTTON1 || sp->numitems == 0 )
                 break;
 
-            if ( ob->type != FL_DROPLIST_CHOICE )
-            {
-                if ( do_pup( ob ) > 0 )
-                    ret |= FL_RETURN_CHANGED;
-                break;
-            }
+            /* motif-on-qt: a drop list opens as the others do */
 
-            /* Droplist choices only become active when the mouse button
-               has been released */
-
-            if ( Within( ob->x + ob->w - ob->h, ob->y, ob->h, ob->h ) )
-            {
-                sp->pushed = 1;
-                draw_droplist_choice( ob );
-            }
+            if ( do_pup( ob ) > 0 )
+                ret |= ob->type != FL_DROPLIST_CHOICE ? FL_RETURN_CHANGED
+                       : FL_RETURN_CHANGED | FL_RETURN_END;
             break;
 
         case FL_UPDATE:
@@ -419,25 +396,6 @@ handle_choice( FL_OBJECT * ob,
             }
             break;
 
-        case FL_MOTION:
-            if ( sp->numitems == 0 || ob->type != FL_DROPLIST_CHOICE )
-                break;
-
-            if ( Within( ob->x + ob->w - ob->h, ob->y, ob->h, ob->h ) )
-            {
-                if ( ! sp->below )
-                {
-                    sp->below = 1;
-                    draw_droplist_choice( ob );
-                }
-            }
-            else if ( sp->below )
-            {
-                sp->below = 0;
-                draw_droplist_choice( ob );
-            }
-            break;
-                
         case FL_RELEASE:
             if ( sp->numitems == 0 )
                 break;
@@ -453,29 +411,9 @@ handle_choice( FL_OBJECT * ob,
                 break;
             }
 
-            if ( ob->type != FL_DROPLIST_CHOICE || ! sp->pushed )
-                break;
-
-            if ( ! Within( ob->x + ob->w - ob->h, ob->y, ob->h, ob->h ) )
-            {
-                sp->pushed = 0;
-                fl_redraw_object( ob );
-                break;
-            }
-
-            if ( sp->no_title & ALIGN_BOTTOM_MASK )
-                fl_setpup_position( - ( ob->form->x + ob->x + ob->w ),
-                                    ob->form->y + ob->y - FL_PUP_PADH );
-            else
-                fl_setpup_position( - ( ob->form->x + ob->x + ob->w ),
-                                    ob->form->y + ob->y + ob->h + FL_PUP_PADH );
-            sp->pushed = 0;
-            if ( do_pup( ob ) > 0 )
-                ret |= FL_RETURN_CHANGED | FL_RETURN_END;
             break;
 
         case FL_LEAVE:
-            sp->below = 0;
             fl_redraw_object( ob );
             break;
 
@@ -483,21 +421,13 @@ handle_choice( FL_OBJECT * ob,
             if ( sp->numitems == 0 )
                 break;
 
-            if (    (    ob->type == FL_DROPLIST_CHOICE
-                      && Within( ob->x + ob->w - ob->h, ob->y, ob->h, ob->h ) )
-                 || ob->type != FL_DROPLIST_CHOICE )
-            {
-                sp->below = 1;
-                fl_redraw_object( ob );
-            }
+            fl_redraw_object( ob );
             break;
 
         case FL_SHORTCUT:
             if ( sp->numitems == 0 )
                 break;
 
-            fl_setpup_position( ob->form->x + ob->x + 10,
-                                ob->form->y + ob->y + ob->h / 2 );
             val = do_pup( ob );
             fl_redraw_object( ob );
             if ( val > 0 )
@@ -505,6 +435,7 @@ handle_choice( FL_OBJECT * ob,
             break;
 
         case FL_FREEMEM:
+            xfq_btn_forget( ob );       /* motif-on-qt */
             free_choice( ob->spec );
             fl_free( ob->spec );
             break;

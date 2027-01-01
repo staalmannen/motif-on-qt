@@ -36,6 +36,7 @@
 
 /* motif-on-qt: inside a Qt scroll bar the bar draws the arrows (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 /***************************************
@@ -44,20 +45,16 @@
 static void
 draw_scrollbutton( FL_OBJECT * ob )
 {
-    FL_COLOR c1;
-    FL_Coord abw = FL_abs( ob->bw );
-    FL_Coord extra = abw;
     FL_BUTTON_STRUCT *sp = ob->spec;
-    int btype = FLI_TRIANGLE_UPBOX8;
-    char *label = ob->label;
-    int x = ob->x,
-        y = ob->y,
-        w = ob->w,
-        h = ob->h;
-
-    if (    ob->col2 != FL_COL1
-         && ( sp->event == FL_ENTER || sp->event == FL_LEAVE ) )
-        return;
+    const char *label = ob->label + ( *ob->label == '#' );
+    const char *dirs = "8246",
+               *d = *label ? strchr( dirs, *label ) : NULL;
+    static const int kind[ ] = { MQ_BUTTON_ARROW_UP, MQ_BUTTON_ARROW_DOWN,
+                                 MQ_BUTTON_ARROW_LEFT, MQ_BUTTON_ARROW_RIGHT };
+    int dir = d ? d - dirs : 0,
+        st = ob->active ? 0 : MQ_STYLE_DISABLED,
+        aw;
+    MqButton *b;
 
     /* in a scroll bar: the bar's end under this button, drawn by Qt
        (the slider draws the rest) */
@@ -70,6 +67,8 @@ draw_scrollbutton( FL_OBJECT * ob )
             ext = vert ? p->w : p->h,
             len = vert ? p->h : p->w;
 
+        if ( xfq_scrollbar( p ) )
+            return;
         fl_set_clipping( ob->x, ob->y, ob->w, ob->h );
         mq_style_draw_scrollbar( flx->display, flx->win, flx->gc,
                                  p->x, p->y, p->w, p->h, vert,
@@ -81,36 +80,20 @@ draw_scrollbutton( FL_OBJECT * ob )
         return;
     }
 
-    if ( sp->event == FL_DRAW )
-        fl_draw_box( ob->boxtype, x, y, w, h, ob->col1, ob->bw );
+    /* one of its own: a Qt arrow button */
 
-    if ( *label == '#' )
+    if ( ( b = xfq_btn( ob, kind[ dir ] ) ) )
     {
-        w = h = FL_min( ob->w, ob->h );
-        x += ( ob->w - w ) / 2;
-        y += ( ob->h - h ) / 2;
-        label++;
+        mq_button_set_color( b, xfq_rgb( ob->col2 ) );
+        mq_button_set_background( b, xfq_rgb( ob->col1 ) );
+        xfq_btn_show( ob, b, sp->val ? MQ_BUTTON_DOWN : 0, ob->x, ob->y, ob->w, ob->h );
+        return;
     }
-
-    if (    ( ob->boxtype != FL_NO_BOX && ob->boxtype != FL_FLAT_BOX )
-         || abw == 1 )
-    {
-        extra += 1 + 0.051 * FL_min( w, h );
-        abw = 1;
-    }
-
-    if ( *label == '2' )
-        btype = sp->val ? FLI_TRIANGLE_DOWNBOX2 : FLI_TRIANGLE_UPBOX2;
-    else if ( *label == '4' )
-        btype = sp->val ? FLI_TRIANGLE_DOWNBOX4 : FLI_TRIANGLE_UPBOX4;
-    else if ( *label == '6' )
-        btype = sp->val ? FLI_TRIANGLE_DOWNBOX6 : FLI_TRIANGLE_UPBOX6;
-    else if ( *label == '8' )
-        btype = sp->val ? FLI_TRIANGLE_DOWNBOX8 : FLI_TRIANGLE_UPBOX8;
-
-    c1 = ( ob->belowmouse && sp->event != FL_RELEASE ) ? FL_MCOL : ob->col2;
-    fli_draw_tbox( btype, x + extra, y + extra, w - 2 * extra, h - 2 * extra,
-                   c1, abw );
+    xfq_draw( MQ_STYLE_BUTTON, st | ( sp->val ? MQ_STYLE_SUNKEN : 0 ),
+              ob->x, ob->y, ob->w, ob->h, xfq_rgb( ob->col1 ) );
+    aw = FL_min( ob->w, ob->h ) / 2;
+    xfq_draw( MQ_STYLE_ARROW_UP + dir, st, ob->x + ( ob->w - aw ) / 2,
+              ob->y + ( ob->h - aw ) / 2, aw, aw, -1 );
 }
 
 

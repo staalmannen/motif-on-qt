@@ -36,6 +36,7 @@
 
 /* motif-on-qt: a Qt scroll bar draws its own background (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 static void get_geom( FL_OBJECT * );
@@ -79,12 +80,47 @@ handle_scrollbar( FL_OBJECT * obj,
 
         case FL_FREEMEM :
             /* children will take care of themselves */
+            xfq_btn_forget( obj );      /* motif-on-qt */
             fl_free( obj->spec );
             break;
     }
 
     return FL_RETURN_NONE;
 }
+
+/***************************************
+ * motif-on-qt: the whole bar as one Qt scroll bar, its thumb where XForms
+ * has the slider's knob; called when the slider or a button is drawn.
+ * Returns 0 if they are to be painted (xfq_btn.c).
+ ***************************************/
+
+int
+xfq_scrollbar( FL_OBJECT * obj )
+{
+    FLI_SCROLLBAR_SPEC *sp = obj->spec;
+    FL_OBJECT *s = sp->slider;
+    FLI_SLIDER_SPEC *sl = s->spec;
+    FLI_SCROLLBAR_KNOB knob;
+    MqButton *b = xfq_btn( obj, MQ_BUTTON_SCROLLBAR );
+    int vert = ! ( obj->type & FL_HOR_FLAG ),
+        first = obj->type & FL_HOR_FLAG ? fl_get_button( sp->down ) : fl_get_button( sp->up ),
+        last = obj->type & FL_HOR_FLAG ? fl_get_button( sp->up ) : fl_get_button( sp->down ),
+        dbl = s->flpixmap && s->flpixmap->win;      /* drawn in its own pixmap */
+
+    if ( ! b )
+        return 0;
+    fli_calc_slider_size( s, &knob );
+    mq_button_set_color( b, -1 );
+    mq_button_set_scrollbar( b, vert,
+                             vert ? ( dbl ? s->flpixmap->y : s->y ) + sl->y + knob.y - obj->y
+                                  : ( dbl ? s->flpixmap->x : s->x ) + sl->x + knob.x - obj->x,
+                             vert ? knob.h : knob.w,
+                             first ? MQ_SCROLL_SUB_LINE : last ? MQ_SCROLL_ADD_LINE
+                             : fli_int.pushobj == s && ! sl->mouse_off_knob ? MQ_SCROLL_THUMB : 0 );
+    xfq_btn_show( obj, b, 0, obj->x, obj->y, obj->w, obj->h );
+    return 1;
+}
+
 
 #define IS_HORIZ( o )  ( ( o )->type & FL_HOR_FLAG )
 

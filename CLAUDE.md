@@ -42,7 +42,11 @@ quit"` (see docs/testing.md).
   build) giving it Qt's popups, tooltips, goodies, file dialog, palette and
   object faces (buttons, fields, choices, sliders, scroll bars ...; xfq.h);
   inputs are Qt line edits and plain text edits, browsers Qt list views
-  (tbox.c; mq_widgets.h)
+  (tbox.c; mq_widgets.h), buttons, check
+  marks, choices, selects, counters, tabs, sliders, scroll and progress bars
+  Qt ones (`xfq_btn.c`, ours; mouse events go on to XForms, which decides, and
+  opens a choice's list with `mq_button_popup`; most symbol labels, covered
+  objects and ones with a pre/post handler stay painted)
 - `src/xview/` the genuine XView 3.2p1.4 (Cojot's fork: libxview, libolgx,
   pixrect headers, BDF fonts, clients), unmodified but for
   `src/xview/patches/`; own archive `libmotif-on-qt-xview.a` (`-lxview`,

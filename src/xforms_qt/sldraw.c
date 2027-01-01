@@ -34,6 +34,7 @@
 
 /* motif-on-qt: Qt's sliders, scroll bars and progress bars (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 #define IS_FLATORDOWN( t )  ( IS_FLATBOX( t ) || t == FL_DOWN_BOX )
@@ -172,7 +173,7 @@ fli_calc_slider_size( FL_OBJECT          * ob,
 void
 fli_draw_slider( FL_OBJECT  * ob,
                  FL_COLOR     col1,
-                 FL_COLOR     col2,
+                 FL_COLOR     col2  FL_UNUSED_ARG,
                  const char * str,
                  int          d )
 {
@@ -181,14 +182,20 @@ fli_draw_slider( FL_OBJECT  * ob,
              y = ob->y + sp->y,
              w = sp->w,
              h = sp->h;
-    int sltype = ob->type;
-    int bw = ob->bw;
+    int vert = IS_VSLIDER( ob ),
+        base = ob->type & ~ ( FL_HOR_FLAG | FL_SCROLL_FLAG ),
+        state = ob->active ? 0 : MQ_STYLE_DISABLED,
+        bar = ! IS_SCROLLBAR( ob ) && ( base == FL_VERT_FILL_SLIDER
+                                        || base == FL_VERT_PROGRESS_BAR ),
+        text = ob->label && *ob->label && fl_is_inside_lalign( ob->align );
+    FL_OBJECT *p = ob->parent;
     FL_Coord xsl,
              ysl,
              hsl,
              wsl;
-    FL_Coord absbw = FL_abs( bw );
     FLI_SCROLLBAR_KNOB knob;
+    MqButton *b;
+    double f;
 
     fli_calc_slider_size( ob, &knob );
 
@@ -197,206 +204,88 @@ fli_draw_slider( FL_OBJECT  * ob,
     wsl = knob.w;
     hsl = knob.h;
 
-    /* motif-on-qt: Qt's look. A scroll bar's slider draws the whole
-       bar (its buttons then draw nothing), with the thumb where XForms
-       has its knob; plain and nice sliders are Qt sliders, fill sliders
-       and progress bars Qt progress bars. */
+    /* motif-on-qt: always Qt's. A scroll bar is one Qt scroll bar with the
+       thumb where XForms has its knob (scrollbar.c), a browser slider one
+       without arrows; plain and nice sliders are Qt sliders, fill sliders
+       and progress bars Qt progress bars. They are painted in Qt's style
+       where xfq_btn.c says so. */
 
-    /* (Qt's look) */
+    if ( IS_SCROLLBAR( ob ) && p && p->objclass == FL_SCROLLBAR )
     {
-        int vert = IS_VSLIDER( ob ),
-            base = sltype & ~ ( FL_HOR_FLAG | FL_SCROLL_FLAG ),
-            state = ob->active ? 0 : MQ_STYLE_DISABLED;
-        FL_OBJECT *p = ob->parent;
+        /* the bar in the slider's coordinates: it is drawn into a
+           pixmap of its own (ob->x is 0 then, flpixmap->x the real
+           position); the buttons draw their ends of the bar */
 
-        if ( IS_SCROLLBAR( ob ) && p && p->objclass == FL_SCROLLBAR )
+        FL_Coord rx = ob->flpixmap && ob->flpixmap->win ? ob->flpixmap->x : ob->x,
+                 ry = ob->flpixmap && ob->flpixmap->win ? ob->flpixmap->y : ob->y,
+                 bx = ob->x - ( rx - p->x ),
+                 by = ob->y - ( ry - p->y );
+
+        if ( ! xfq_scrollbar( p ) && d & ( FLI_SLIDER_BOX | FLI_SLIDER_KNOB ) )
+            mq_style_draw_scrollbar( flx->display, flx->win, flx->gc,
+                                     bx, by, p->w, p->h, vert,
+                                     vert ? ysl - by : xsl - bx,
+                                     vert ? hsl : wsl, 0, state );
+        return;
+    }
+
+    b = xfq_btn( ob, text && ( ! bar || ! xfq_plain_label( ob )
+                               || ! fl_is_center_lalign( ob->align ) ) ? -1
+                     : bar ? MQ_BUTTON_PROGRESS
+                     : IS_SCROLLBAR( ob ) || base == FL_VERT_BROWSER_SLIDER ? MQ_BUTTON_SCROLLBAR
+                     : MQ_BUTTON_SLIDER );
+    fl_draw_box( FL_FLAT_BOX, x, y, w, h, col1, 0 );
+
+    if ( IS_SCROLLBAR( ob ) || base == FL_VERT_BROWSER_SLIDER )
+    {
+        if ( b )
         {
-            /* the bar in the slider's coordinates: it is drawn into a
-               pixmap of its own (ob->x is 0 then, flpixmap->x the real
-               position); the buttons draw their ends of the bar */
-
-            FL_Coord rx = ob->flpixmap && ob->flpixmap->win ? ob->flpixmap->x : ob->x,
-                     ry = ob->flpixmap && ob->flpixmap->win ? ob->flpixmap->y : ob->y,
-                     bx = ob->x - ( rx - p->x ),
-                     by = ob->y - ( ry - p->y );
-
-            if ( d & ( FLI_SLIDER_BOX | FLI_SLIDER_KNOB ) )
-                mq_style_draw_scrollbar( flx->display, flx->win, flx->gc,
-                                         bx, by, p->w, p->h, vert,
-                                         vert ? ysl - by : xsl - bx,
-                                         vert ? hsl : wsl, 0, state );
+            /* (without arrows first: where the thumb is depends on it) */
+            xfq_btn_show( ob, b, MQ_BUTTON_NO_ARROWS, x, y, w, h );
+            mq_button_set_scrollbar( b, vert, vert ? ysl - y : xsl - x, vert ? hsl : wsl,
+                                     fli_int.pushobj == ob && ! sp->mouse_off_knob ?
+                                     MQ_SCROLL_THUMB : 0 );
             return;
         }
-        if (    ! IS_SCROLLBAR( ob )
-             && (    base == FL_VERT_SLIDER || base == FL_VERT_NICE_SLIDER
-                  || base == FL_VERT_FILL_SLIDER || base == FL_VERT_PROGRESS_BAR ) )
+        mq_style_draw_scrollbar( flx->display, flx->win, flx->gc, x, y, w, h, vert,
+                                 vert ? ysl - y : xsl - x, vert ? hsl : wsl, 0, state );
+    }
+    else if ( bar )
+    {
+        f = sp->max != sp->min ? ( sp->val - sp->min ) / ( sp->max - sp->min ) : 0;
+        f = FL_clamp( f, 0.0, 1.0 );
+        if ( b )
         {
-            fl_draw_box( FL_FLAT_BOX, x, y, w, h, col1, 0 );
-            if ( base == FL_VERT_FILL_SLIDER || base == FL_VERT_PROGRESS_BAR )
-            {
-                double f = sp->max != sp->min ?
-                           ( sp->val - sp->min ) / ( sp->max - sp->min ) : 0;
-
-                mq_style_draw_progress( flx->display, flx->win, flx->gc,
-                                        x, y, w, h, vert,
-                                        ( int ) ( FL_clamp( f, 0.0, 1.0 ) * 10000 ),
-                                        NULL, state );
-            }
+            mq_button_set_progress( b, vert, 10000, ( int ) ( f * 10000 ) );
+            if ( text )
+                xfq_btn_label( ob, b );
             else
-                mq_style_draw_slider( flx->display, flx->win, flx->gc,
-                                      x, y, w, h, vert,
-                                      vert ? ysl + hsl / 2 - y : xsl + wsl / 2 - x,
-                                      0, 0, state );
-            if ( str && *str )
-                fl_draw_text( FL_ALIGN_CENTER, x, y, w, h, ob->lcol,
-                              ob->lstyle, ob->lsize, str );
+                mq_button_set_text( b, "" );
+            xfq_btn_show( ob, b, 0, x, y, w, h );
             return;
         }
-    }
-
-    /* Draw the slider */
-
-    if ( d & FLI_SLIDER_BOX )
-    {
-        int btype = ob->boxtype;
-        int actual_bw = bw;
-
-        if (    sltype == FL_VERT_BROWSER_SLIDER2
-             || sltype == FL_HOR_BROWSER_SLIDER2 )
-        {
-            btype = FL_UP_BOX;
-            actual_bw = bw > 0 ? 1 : -1;
-        }
-        else if (    sltype == FL_VERT_THIN_SLIDER
-                  || sltype == FL_VERT_BASIC_SLIDER )
-        {
-            btype = FL_FLAT_BOX;
-            actual_bw = bw > 0 ? 1 : -1;
-        }
-        else if (    sltype == FL_HOR_THIN_SLIDER
-                  || sltype == FL_HOR_BASIC_SLIDER )
-        {
-            btype = FL_FLAT_BOX;
-            actual_bw = 1;
-        }
-        else
-            btype = btype == FL_SHADOW_BOX ? FL_BORDER_BOX : btype;
-
-        fl_draw_box( btype, x, y, w, h, col1, actual_bw );
-    }
-
-    if ( sltype == FL_VERT_NICE_SLIDER || sltype == FL_VERT_NICE_SLIDER2 )
-    {
-        fl_draw_box( FL_FLAT_BOX, x + w / 2 - 2, y + absbw,
-                     4, h - 2 * absbw, FL_BLACK, 0 );
-        fl_draw_box( FL_UP_BOX, xsl, ysl, wsl, hsl, col1,
-                     IS_FLATBOX( ob->boxtype ) ? -1 : bw );
-        fl_draw_box( FL_DOWN_BOX, xsl + 2, ysl + hsl / 2 - 2,
-                     wsl - 4, 5, col2, 1 );
-    }
-    else if ( sltype == FL_HOR_NICE_SLIDER || sltype == FL_HOR_NICE_SLIDER2 )
-    {
-        int yoff = hsl > 15 ? 3 : 2;
-
-        fl_draw_box( FL_FLAT_BOX, x + absbw, y + h / 2 - 2,
-                     w - 2 * absbw, 4, FL_BLACK, 0 );
-        fl_draw_box( FL_UP_BOX, xsl, ysl, wsl, hsl, col1,
-                     IS_FLATBOX( ob->boxtype ) ? -1 : bw );
-        fl_draw_box( FL_DOWN_BOX, xsl + wsl / 2 - 2, ysl + yoff,
-                     5, hsl - 2 * yoff, col2, 1 /* absbw - 2 */ );
+        mq_style_draw_progress( flx->display, flx->win, flx->gc, x, y, w, h, vert,
+                                ( int ) ( f * 10000 ), NULL, state );
     }
     else
     {
-        FL_COORD bw2,
-                 absbw2;
-        int slbox;
-
-        switch ( ob->boxtype )
+        if ( b )
         {
-            case FL_UP_BOX:
-                slbox = FL_UP_BOX;
-                break;
+            /* the handle's centre is XForms' knob's */
+            int hl = mq_button_slider_handle( b ),
+                len = FL_max( ( vert ? h : w ) - hl, 1 ),
+                pos = ( vert ? ysl + hsl / 2 - y : xsl + wsl / 2 - x ) - hl / 2;
 
-            case FL_DOWN_BOX:
-                slbox = FL_UP_BOX;
-                break;
-
-            case FL_FRAME_BOX:
-            case FL_EMBOSSED_BOX:
-                slbox = ob->boxtype;
-                break;
-
-            case FL_ROUNDED_BOX:
-                slbox = FL_ROUNDED_BOX;
-                break;
-
-            case FL_RFLAT_BOX:
-                slbox = FL_ROUNDED_BOX;
-                break;
-
-            case FL_RSHADOW_BOX:
-                slbox = FL_ROUNDED_BOX;
-                break;
-
-            default:
-                slbox = FL_BORDER_BOX;
-                break;
+            pos = FL_clamp( pos, 0, len );
+            mq_button_set_slider( b, vert, len, vert ? len - pos : pos, 0 );
+            xfq_btn_show( ob, b, fli_int.pushobj == ob ? MQ_BUTTON_DOWN : 0, x, y, w, h );
+            return;
         }
-
-        /* This is the height of the sliding bar */
-
-        absbw2 = absbw >= 2 ? absbw - 1 : absbw - ( bw < 0 );
-
-        if ( absbw2 == 0 )
-            absbw2 = 1;
-
-        bw2 = bw > 0 ? absbw2 : - absbw2;
-
-        if (    sltype == FL_VERT_THIN_SLIDER
-             || sltype == FL_HOR_THIN_SLIDER
-             || sltype == FL_VERT_BASIC_SLIDER
-             || sltype == FL_HOR_BASIC_SLIDER )
-        {
-            absbw2 = absbw - ( absbw > 2 ) - ( bw == 2 );
-            if ( absbw2 == 0 )
-                absbw2 = 1;
-            bw2 = bw > 0 ? absbw2 : - absbw2;
-        }
-
-        if ( sltype == FL_HOR_THIN_SLIDER )
-            sltype = FL_HOR_BROWSER_SLIDER2;
-        if ( sltype == FL_VERT_THIN_SLIDER )
-            sltype = FL_VERT_BROWSER_SLIDER2;
-
-        if ( d & FLI_SLIDER_KNOB )
-        {
-            fl_draw_box( slbox, xsl, ysl, wsl, hsl, col2, bw2 );
-
-            if (    sltype == FL_VERT_BROWSER_SLIDER
-                 || sltype == FL_VERT_BROWSER_SLIDER2 )
-            {
-                /* if soft edge, we can squeeze one more pixel */
-
-                int extra = bw2 < 0;
-
-                fl_draw_text( FL_ALIGN_CENTER,
-                              xsl - extra, ysl, wsl + 2 * extra, hsl, 0,
-                              FL_NORMAL_STYLE, FL_TINY_SIZE, "@RippleLines" );
-            }
-            else if (    sltype == FL_HOR_BROWSER_SLIDER
-                      || sltype == FL_HOR_BROWSER_SLIDER2 )
-                fl_draw_text( FL_ALIGN_CENTER, xsl - 1, ysl, wsl, hsl,
-                              0, 10, 1, "@2RippleLines" );
-        }
+        mq_style_draw_slider( flx->display, flx->win, flx->gc, x, y, w, h, vert,
+                              vert ? ysl + hsl / 2 - y : xsl + wsl / 2 - x, 0, 0, state );
     }
-
-    if ( ! str || ! *str )
-        return;
-
-    /* Draw the label */
-
-    fl_draw_text( FL_ALIGN_CENTER, xsl, ysl, wsl, hsl, 0, FL_NORMAL_STYLE,
-                  FL_TINY_SIZE, str );
+    if ( str && *str )
+        fl_draw_text( FL_ALIGN_CENTER, x, y, w, h, ob->lcol, ob->lstyle, ob->lsize, str );
 }
 
 

@@ -37,6 +37,7 @@
 
 /* motif-on-qt: Qt's push buttons (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 #define ISTABBOX( t )   (    t == FL_TOPTAB_UPBOX                  \
                           || t == FL_SELECTED_TOPTAB_UPBOX         \
@@ -88,19 +89,25 @@ fli_draw_button( FL_OBJECT * obj )
             col = FL_BUTTON_MCOL2;
     }
 
-    /* motif-on-qt: a tab folder's tabs as Qt's tabs */
+    /* motif-on-qt: a tab folder's tabs as Qt's tabs (in Qt's font style
+       and colour: the forms library's examples emboss them) */
 
-    if (    (    obj->boxtype == FL_TOPTAB_UPBOX
-              || obj->boxtype == FL_SELECTED_TOPTAB_UPBOX
-              || obj->boxtype == FL_BOTTOMTAB_UPBOX
-              || obj->boxtype == FL_SELECTED_BOTTOMTAB_UPBOX ) )
+    if ( ISTABBOX( ( obj->boxtype & ~ FLI_BROKEN_BOX ) ) )
     {
-        int top = obj->boxtype == FL_TOPTAB_UPBOX
-                  || obj->boxtype == FL_SELECTED_TOPTAB_UPBOX,
-            on = obj->boxtype == FL_SELECTED_TOPTAB_UPBOX
-                 || obj->boxtype == FL_SELECTED_BOTTOMTAB_UPBOX;
+        int type = obj->boxtype & ~ FLI_BROKEN_BOX,
+            top = type == FL_TOPTAB_UPBOX || type == FL_SELECTED_TOPTAB_UPBOX,
+            on = type == FL_SELECTED_TOPTAB_UPBOX || type == FL_SELECTED_BOTTOMTAB_UPBOX;
+        MqButton *b = xfq_btn( obj, xfq_plain_label( obj ) ?
+                               top ? MQ_BUTTON_TAB_TOP : MQ_BUTTON_TAB_BOTTOM : -1 );
 
         fl_draw_box( FL_FLAT_BOX, obj->x, obj->y, obj->w, obj->h, FL_COL1, 0 );
+        if ( b )
+        {
+            xfq_btn_label( obj, b );
+            xfq_btn_show( obj, b, on ? MQ_BUTTON_CHECKED : 0,
+                          obj->x, obj->y, obj->w, obj->h );
+            return;
+        }
         xfq_draw( top ? MQ_STYLE_TAB_TOP : MQ_STYLE_TAB_BOTTOM,
                   ( on ? MQ_STYLE_ON : 0 )
                   | ( obj->belowmouse && obj->active ? MQ_STYLE_HOVER : 0 )
@@ -120,7 +127,38 @@ fli_draw_button( FL_OBJECT * obj )
          && obj->type != FL_HIDDEN_BUTTON
          && obj->type != FL_HIDDEN_RET_BUTTON )
     {
-        int state = 0;
+        int state = 0,
+            stays = obj->type == FL_PUSH_BUTTON || obj->type == FL_RADIO_BUTTON,
+            inside = fl_is_center_lalign( obj->align ),
+            outside = fl_is_outside_lalign( obj->align ),
+            arrow = inside && ! stays ? xfq_arrow_label( obj->label ) : -1;
+        MqButton *b = NULL;
+
+        /* a Qt push button (pixmap and bitmap buttons draw on it, so
+           theirs is painted) */
+        if ( obj->objclass == FL_BUTTON )
+            b = xfq_btn( obj, arrow >= 0 ? arrow : ! outside && ( ! inside || ! xfq_plain_label( obj ) )
+                              && obj->label && *obj->label ? -1
+                              : stays ? MQ_BUTTON_CHOICE : MQ_BUTTON_PUSH );
+        if ( b )
+        {
+            if ( arrow >= 0 )
+                mq_button_set_color( b, obj->lcol == FL_BLACK ? -1 : xfq_rgb( obj->lcol ) );
+            else if ( outside )
+                mq_button_set_text( b, "" );
+            else
+                xfq_btn_label( obj, b );
+            mq_button_set_background( b, xfq_rgb( sp->val ? obj->col2 : obj->col1 ) );
+            xfq_btn_show( obj, b,
+                          ( stays && sp->val ? MQ_BUTTON_CHECKED : 0 )
+                          | ( sp->is_pushed || ( ! stays && sp->val ) ? MQ_BUTTON_DOWN : 0 )
+                          | ( obj->type == FL_RETURN_BUTTON ? MQ_BUTTON_DEFAULT : 0 )
+                          | ( obj->type == FL_MENU_BUTTON ? MQ_BUTTON_MENU : 0 ),
+                          obj->x, obj->y, obj->w, obj->h );
+            if ( outside )
+                fl_draw_object_label( obj );
+            return;
+        }
 
         if ( sp->val || sp->is_pushed )
             state |= MQ_STYLE_SUNKEN;
@@ -150,6 +188,9 @@ fli_draw_button( FL_OBJECT * obj )
             fl_draw_object_label( obj );
         return;
     }
+
+    if ( obj->objclass == FL_BUTTON )
+        xfq_btn_forget( obj );      /* was a plain button before */
 
     if ( FL_IS_UPBOX( obj->boxtype ) && ( sp->val || sp->is_pushed ) )
         fl_draw_box( FL_TO_DOWNBOX( obj->boxtype ), obj->x, obj->y, obj->w,
@@ -190,7 +231,7 @@ fli_draw_button( FL_OBJECT * obj )
         fl_draw_object_label( obj );
         obj->w += off2;
     }
-    else if ( obj->boxtype & FLI_BROKEN_BOX || ISTABBOX( obj->boxtype ) )
+    else if ( obj->boxtype & FLI_BROKEN_BOX )
     {
         fl_set_text_clipping( obj->x + 3, obj->y, obj->w - 6, obj->h );
         fl_draw_object_label( obj );
@@ -521,6 +562,7 @@ handle_button( FL_OBJECT * obj,
             break;
 
         case FL_FREEMEM :
+            xfq_btn_forget( obj );      /* motif-on-qt */
             if ( ( cleanup = lookup_cleanupfunc( obj->objclass ) ) )
                 cleanup( sp );
             free_pixmap( sp );
