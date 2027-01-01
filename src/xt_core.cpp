@@ -1218,6 +1218,8 @@ void XtUnrealizeWidget (Widget w)
 void XtPopup (Widget shell, XtGrabKind grab)
 {
   if (!shell) return;
+  /* Athena's menus of plain entries run as Qt menus */
+  if (mq_xaw_run_menu (shell, grab)) return;
   /* a popup shell is realized here, not with its parent's tree: lay out
    * its children first, as XtRealizeWidget does (Athena's SimpleMenu sizes
    * itself in change_managed) */

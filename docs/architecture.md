@@ -116,7 +116,12 @@ justification, `command.set`, the scroll bar's top/shown, the menu's
 `entry_set`). The class records are weak references (Motif-only programs
 do not link Athena). A SimpleMenu (a program's override shell with its own
 expose) is created as a canvas window, and as a Qt popup when popped up
-with a grab.
+with a grab. A SimpleMenu holding only SmeBSB / SmeLine / Sme entries
+(submenus likewise) does not get that far: `XtPopup` with a grab hands it
+to `mq_xaw_run_menu`, which runs the popup callbacks, builds a Qt menu
+(mq_menus.h) from the entries, runs it at the shell's position and then
+calls the chosen entry's class notify (as SimpleMenu's notify() action
+does) and the popdown callbacks. The shell is never mapped.
 
 ## Input methods (xim.cpp)
 

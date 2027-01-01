@@ -121,12 +121,10 @@ protected:
 };
 }
 
-extern "C" int mq_message_box (Display *, Window parent, int kind, const char *title,
-                               const char *text, const char *const *buttons, int n_buttons,
-                               int default_button)
+static QList<QPushButton *> message_box_setup (MqMessageBox &box, int kind, const char *title,
+                                               const char *text, const char *const *buttons,
+                                               int n_buttons, int default_button)
 {
-  Owned<MqMessageBox> bp (new MqMessageBox (dialog_owner (parent)));
-  MqMessageBox &box = *bp;
   static const QMessageBox::Icon icons[] = { QMessageBox::NoIcon, QMessageBox::Information,
                                              QMessageBox::Warning, QMessageBox::Critical,
                                              QMessageBox::Question };
@@ -143,10 +141,61 @@ extern "C" int mq_message_box (Display *, Window parent, int kind, const char *t
   }
   if (made.isEmpty ()) made << box.addButton (QMessageBox::Ok);
   if (default_button >= 0 && default_button < made.size ()) box.setDefaultButton (made[default_button]);
+  return made;
+}
+
+extern "C" int mq_message_box (Display *, Window parent, int kind, const char *title,
+                               const char *text, const char *const *buttons, int n_buttons,
+                               int default_button)
+{
+  Owned<MqMessageBox> bp (new MqMessageBox (dialog_owner (parent)));
+  MqMessageBox &box = *bp;
+  QList<QPushButton *> made = message_box_setup (box, kind, title, text, buttons, n_buttons, default_button);
   box.exec ();
   mq_xwindows_exit_late ();
   if (box.escaped) return -1;
   return (int) made.indexOf (qobject_cast<QPushButton *> (box.clickedButton ()));
+}
+
+/* a message box that does not wait: the toolkit polls its result */
+struct MqMessageBoxOpen {
+  QPointer<MqMessageBox> box;
+  QList<QPushButton *> made;
+  int result = -2;
+};
+
+extern "C" MqMessageBoxOpen *mq_message_box_open (Display *, Window parent, int kind, const char *title,
+                                                  const char *text, const char *const *buttons,
+                                                  int n_buttons, int default_button)
+{
+  MqMessageBoxOpen *o = new MqMessageBoxOpen;
+  MqMessageBox *box = new MqMessageBox (dialog_owner (parent));
+  o->box = box;
+  o->made = message_box_setup (*box, kind, title, text, buttons, n_buttons, default_button);
+  box->setModal (false);
+  QObject::connect (box, &QDialog::finished, box, [o, box] (int) {
+    if (box->escaped || !box->clickedButton ()) o->result = -1;
+    else o->result = (int) o->made.indexOf (qobject_cast<QPushButton *> (box->clickedButton ()));
+  });
+  box->show ();
+  return o;
+}
+
+extern "C" int mq_message_box_result (MqMessageBoxOpen *o)
+{
+  if (!o) return -1;
+  if (o->result == -2 && !o->box) o->result = -1;
+  return o->result;
+}
+
+extern "C" void mq_message_box_close (MqMessageBoxOpen *o)
+{
+  if (!o) return;
+  if (o->box) {
+    QObject::disconnect (o->box, nullptr, nullptr, nullptr);
+    delete o->box.data ();
+  }
+  delete o;
 }
 
 extern "C" char *mq_input_dialog (Display *, Window parent, const char *title,

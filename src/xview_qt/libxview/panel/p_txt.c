@@ -30,6 +30,7 @@ static char     sccsid[] = "@(#)p_txt.c 20.217 93/06/28";
 #endif /* OW_I18N */
 /* motif-on-qt: text items are Qt line edits (mq_widgets.h) */
 #include <mq_widgets.h>
+#include "xvq_btn.h"
 
 #ifdef OW_I18N
 #if defined(SEL_DEBUG) && defined(DEBUG)
@@ -156,7 +157,7 @@ static char	no_buttons; /* Flag indicating that no space needs to be
 /*ARGSUSED*/
 /*
  * motif-on-qt: a text item in Qt's look is a Qt line edit laid over its
- * value rect on the panel's paint window. XView keeps the item, its value,
+ * value rect, one in each view of a split panel. XView keeps the item, its value,
  * keyboard focus and notify procs; Return and Tab pass through Qt to the
  * panel as key events, so terminators and caret movement are XView's own.
  * What the user types comes back through a notifier timer (never from
@@ -174,47 +175,73 @@ typedef struct Xvq_text {
 static Xvq_text *xvq_texts;
 static int	 xvq_timer_set;
 
+/* ip's line edit: the one in use (with the focus, or in the view the panel
+ * has it in), else any */
 static Xvq_text *
 xvq_find(ip)
+    Item_info      *ip;
+{
+    Xvq_text *d, *best = NULL;
+    Window    win = xvq_focus_window(ip->panel);
+
+    for (d = xvq_texts; d; d = d->next)
+	if (d->ip == ip && xvq_in_view(ip->panel, mq_line_edit_parent(d->e))) {
+	    if (mq_line_edit_has_focus(d->e))
+		return d;
+	    if (!best || (win && mq_line_edit_parent(d->e) == win))
+		best = d;
+	}
+    return best;
+}
+
+/* one of panel's line edits has the focus */
+Pkg_private int
+xvq_text_focused(panel)
+    Panel_info     *panel;
+{
+    Xvq_text *d;
+
+    for (d = xvq_texts; d; d = d->next)
+	if (d->ip->panel == panel && mq_line_edit_has_focus(d->e))
+	    return TRUE;
+    return FALSE;
+}
+
+/* gives ip's line edit the focus; not when the user has just clicked in
+ * another of the panel's, which XView has yet to hear of (xvq_pull): a click
+ * into another view makes XView focus its last item first */
+static void
+xvq_focus(ip)
     Item_info      *ip;
 {
     Xvq_text *d;
 
     for (d = xvq_texts; d; d = d->next)
-	if (d->ip == ip)
-	    return d;
-    return NULL;
+	if (d->ip->panel == ip->panel && d->pending && mq_line_edit_has_focus(d->e))
+	    return;
+    if ((d = xvq_find(ip)) && !mq_line_edit_has_focus(d->e))
+	mq_line_edit_focus(d->e);
 }
 
+/* drops ip's line edits; dead: only those whose view has gone */
 static void
-xvq_forget(ip)
+xvq_drop(ip, dead)
     Item_info      *ip;
+    int		    dead;
 {
-    Xvq_text **p;
+    Xvq_text **p = &xvq_texts, *d;
 
-    for (p = &xvq_texts; *p; p = &(*p)->next)
-	if ((*p)->ip == ip) {
-	    Xvq_text *d = *p;
-
+    while ((d = *p))
+	if (d->ip == ip && (!dead || !xvq_in_view(ip->panel, mq_line_edit_parent(d->e)))) {
 	    *p = d->next;
 	    mq_line_edit_destroy(d->e);
 	    free(d->text);
 	    free(d);
-	    return;
-	}
+	} else
+	    p = &d->next;
 }
 
-/* the panel's (first) paint window */
-static Window
-xvq_window(ip)
-    Item_info      *ip;
-{
-    Panel_info *panel = ip->panel;
-
-    if (!panel || !panel->paint_window || !panel->paint_window->pw)
-	return None;
-    return (Window) xv_get(panel->paint_window->pw, XV_XID);
-}
+#define xvq_forget(ip) xvq_drop(ip, FALSE)
 
 static void xvq_pull();
 
@@ -262,63 +289,66 @@ xvq_notify(e, what, data)
     }
 }
 
-/* shows the item as a Qt line edit; FALSE: XView paints it */
-static int
+/* shows the item as a Qt line edit in each view */
+static void
 xvq_sync(ip)
     Item_info      *ip;
 {
     Text_info  *dp = TEXT_FROM_ITEM(ip);
     Panel_info *panel = ip->panel;
-    Xvq_text   *d = xvq_find(ip);
-    Window	win = xvq_window(ip);
+    Xvq_text   *d;
+    Xv_Window	pw;
+    Window	win;
     const char *str = dp->value ? dp->value : "";
     int		flags = 0,
 		h;
 
-    if (!win)
-	return d != NULL;
-    if (d && mq_line_edit_parent(d->e) != win) {
-	xvq_forget(ip);		/* a new paint window */
-	d = NULL;
-    }
-    if (!d) {
-	MqLineEdit *e = mq_line_edit_new((Display *) XV_DISPLAY_FROM_WINDOW(panel->paint_window->pw), win);
-
-	if (!e)
-	    return FALSE;
-	d = (Xvq_text *) calloc(1, sizeof *d);
-	d->ip = ip;
-	d->e = e;
-	d->text = strdup("\001");
-	d->next = xvq_texts;
-	xvq_texts = d;
-	mq_line_edit_set_notify(e, xvq_notify, d);
-    }
-
+    xvq_drop(ip, TRUE);
     if (dp->flags & PTXT_READ_ONLY)
 	flags |= MQ_EDIT_READONLY;
     if (dp->mask)
 	flags |= MQ_EDIT_PASSWORD;
     if (inactive(ip))
 	flags |= MQ_EDIT_DISABLED;
-    mq_line_edit_set_flags(d->e, flags);
-    mq_line_edit_set_max_length(d->e, dp->stored_length);
-    if (strcmp(str, d->text)) {
-	free(d->text);
-	d->text = strdup(str);
-	mq_line_edit_set_text(d->e, str);
-	mq_line_edit_set_selection(d->e, strlen(str), strlen(str));
-    }
     /* Qt's field needs more room than XView's underlined value */
     h = ip->value_rect.r_height + 8;
-    mq_line_edit_set_geometry(d->e, ip->value_rect.r_left - 3,
-	ip->value_rect.r_top - (h - ip->value_rect.r_height) / 2,
-	ip->value_rect.r_width + 6, h);
-    mq_line_edit_set_visible(d->e, !hidden(ip));
-    if (panel->kbd_focus_item == ip && panel->status.has_input_focus
-	&& !mq_line_edit_has_focus(d->e))
-	mq_line_edit_focus(d->e);
-    return TRUE;
+
+    PANEL_EACH_PAINT_WINDOW(panel, pw)
+	win = pw ? (Window) xv_get(pw, XV_XID) : None;
+	for (d = xvq_texts; d; d = d->next)
+	    if (d->ip == ip && mq_line_edit_parent(d->e) == win)
+		break;
+	if (!d && win) {
+	    MqLineEdit *e = mq_line_edit_new((Display *) XV_DISPLAY_FROM_WINDOW(pw), win);
+
+	    if (e) {
+		d = (Xvq_text *) calloc(1, sizeof *d);
+		d->ip = ip;
+		d->e = e;
+		d->text = strdup("\001");
+		d->next = xvq_texts;
+		xvq_texts = d;
+		mq_line_edit_set_notify(e, xvq_notify, d);
+	    }
+	}
+	if (d) {
+	    mq_line_edit_set_flags(d->e, flags);
+	    mq_line_edit_set_max_length(d->e, dp->stored_length);
+	    if (strcmp(str, d->text)) {
+		free(d->text);
+		d->text = strdup(str);
+		mq_line_edit_set_text(d->e, str);
+		mq_line_edit_set_selection(d->e, strlen(str), strlen(str));
+	    }
+	    mq_line_edit_set_geometry(d->e, ip->value_rect.r_left - 3,
+		ip->value_rect.r_top - (h - ip->value_rect.r_height) / 2,
+		ip->value_rect.r_width + 6, h);
+	    mq_line_edit_set_visible(d->e, !hidden(ip));
+	}
+    PANEL_END_EACH_PAINT_WINDOW
+
+    if (panel->kbd_focus_item == ip && panel->status.has_input_focus)
+	xvq_focus(ip);
 }
 
 /* what the user did in the Qt line edit (xvq_timer) */
@@ -331,6 +361,7 @@ xvq_pull(d)
     Panel_info *panel = ip->panel;
     const char *old = dp->value ? dp->value : "";
     char       *t;
+    int		gone;
 
     d->pending = 0;
     if (mq_line_edit_has_focus(d->e) && panel->kbd_focus_item != ip)
@@ -357,8 +388,17 @@ xvq_pull(d)
 	else
 	    event_set_action(&ev, ACTION_PASTE);
 	event_set_id(&ev, event_action(&ev));
+	/* numeric fields ring the bell of its window */
+	event_set_window(&ev, panel->paint_window->pw);
 	r = (Panel_setting) (*ip->notify) (ITEM_PUBLIC(ip), &ev);
-	if (!xvq_find(ip)) {	/* the item went away */
+	{
+	    Xvq_text *o;
+
+	    for (o = xvq_texts; o && o != d; o = o->next)
+		;
+	    gone = !o;
+	}
+	if (gone) {		/* the item, or this view, went away */
 	    free(t);
 	    return;
 	}
@@ -2299,8 +2339,13 @@ text_remove(item_public)
     Item_info      *ip = ITEM_PRIVATE(item_public);
     Panel_info	   *panel = ip->panel;
 
-    if (xvq_find(ip))		/* motif-on-qt: hidden or going */
-	mq_line_edit_set_visible(xvq_find(ip)->e, FALSE);
+    {				/* motif-on-qt: hidden or going */
+	Xvq_text *d;
+
+	for (d = xvq_texts; d; d = d->next)
+	    if (d->ip == ip)
+		mq_line_edit_set_visible(d->e, FALSE);
+    }
     if (dp->flags & PTXT_READ_ONLY)
 	return;
 
@@ -2406,7 +2451,7 @@ text_accept_kbd_focus(item_public)
     Item_info      *ip = ITEM_PRIVATE(item_public);
 
     if (xvq_find(ip)) {		/* motif-on-qt */
-	mq_line_edit_focus(xvq_find(ip)->e);
+	xvq_focus(ip);
 	return;
     }
     if (ip->panel->status.painted)
@@ -2490,34 +2535,12 @@ char_position(caret_offset, font, str, balance_beam)
 }
 
 
+/* motif-on-qt: Qt's line edit scrolls itself; no OPEN LOOK arrows */
 static void
 draw_scroll_btn(ip, state)
     register Item_info *ip;
     int		state;
 {
-    register Text_info *dp = TEXT_FROM_ITEM(ip);
-    Xv_Drawable_info *info;
-    Xv_Window	    pw;
-
-    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	if (state & OLGX_SCROLL_BACKWARD) {
-	    /* Draw left scrolling button */
-	    olgx_draw_textscroll_button(ip->panel->ginfo, xv_xid(info),
-		ip->value_rect.r_left,
-		ip->value_rect.r_top +
-		    (ip->value_rect.r_height - dp->scroll_btn_height) / 2,
-		state);
-	} else {
-	    /* Draw right scrolling button */
-	    olgx_draw_textscroll_button(ip->panel->ginfo, xv_xid(info),
-		ip->value_rect.r_left + ip->value_rect.r_width -
-		    (dp->scroll_btn_width - SCROLL_BTN_GAP),
-		ip->value_rect.r_top +
-		    (ip->value_rect.r_height - dp->scroll_btn_height) / 2,
-		state);
-	}
-    PANEL_END_EACH_PAINT_WINDOW
 }
 
 /*
@@ -2572,291 +2595,30 @@ paint_box(ip, pw)
 #endif	/* PAINT_BOX */
 
 
+/* motif-on-qt: Qt's line edit has the caret */
 static void
 paint_caret(ip, on)
     Item_info      *ip;
     int             on;
 {
-    register Panel_info *panel = ip->panel;
-    register Text_info *dp = TEXT_FROM_ITEM(ip);
-    Display	   *display;
-    XGCValues	    gc_values;
-    Xv_Drawable_info *info;
-    int		    max_x;
-    Rect           *r;
-    int             painted_caret_offset;
-    Xv_Window       pw;
-    XID		    pw_xid;
-    char	    str[2];
-    int    	    x;
-    int		    y;
-    Xv_Screen      screen;
-    GC             *gc_list;
-#ifdef OW_I18N
-#ifdef FULL_R5
-    XPoint		loc;
-    XRectangle	        x_rect;
-    XVaNestedList	va_nested_list;
-#endif /* FULL_R5 */
-#endif /* OW_I18N */		
-
-    if (xvq_find(ip))		/* motif-on-qt: Qt's caret */
-	return;
-    if ((on && (panel->caret_on || (dp->flags & TEXT_SELECTED))) ||
-	(!on && !panel->caret_on) ||
-	panel->caret == '\0')
-	return;
-    panel->caret_on = on;
-
-    /* paint the caret after the offset & above descender */
-#ifdef OW_I18N
-    painted_caret_offset = dp->mask_wc ? 0 : dp->caret_offset;
-#else
-    painted_caret_offset = dp->mask ? 0 : dp->caret_offset;
-#endif /* OW_I18N */
-    x = ip->value_rect.r_left + painted_caret_offset - panel->caret_width/2;
-    if (dp->first_char)
-	x += dp->scroll_btn_width;
-    y = ip->value_rect.r_top + dp->font_home;
-
-    PANEL_EACH_PAINT_WINDOW(panel, pw)
-	r = panel_viewable_rect(panel, pw);
-	max_x = r->r_left + r->r_width;
-	if (x <= max_x - panel->caret_width/2) {
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    screen = xv_screen(info);
-	    gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	    display = xv_display(info);
-	    pw_xid = xv_xid(info);
-	    if (panel->caret_on) {
-		/* Save pixels that will be overwritten by caret */
-		XSync(display, False);  /* insure last paint_caret operation
-					 * is painted on the screen */
-		XCopyArea(display, pw_xid, panel->caret_bg_pixmap,
-			  gc_list[SCREEN_SET_GC],
-			  x, y - panel->caret_ascent,
-			  panel->caret_width, panel->caret_height,
-			  0, 0);
-		/* Write caret in foreground color */
-		gc_values.foreground = xv_fg(info);
-		XChangeGC(display, gc_list[SCREEN_GLYPH_GC],
-			  GCForeground, &gc_values);
-		str[0] = panel->caret;
-		str[1] = '\0';
-		XDrawString(display, pw_xid, gc_list[SCREEN_GLYPH_GC],
-			    x, y, str, 1);
-#ifdef OW_I18N
-#ifdef FULL_R5
-    		if (panel->ic && (panel->xim_style &  XIMPreeditPosition )) {          		
-     		    loc.x = (short)x + (panel->caret_width/2);
-         	    loc.y = (short)y;
-        	    x_rect.x = ip->value_rect.r_left;
-                    x_rect.y = ip->value_rect.r_top;
-                    x_rect.width = ip->value_rect.r_width;
-                    x_rect.height = ip->value_rect.r_height;
-
-        	    va_nested_list = XVaCreateNestedList(NULL, 
-					     XNSpotLocation, &loc,
-					     XNArea, &x_rect,
-					     NULL);
-        	    XSetICValues(panel->ic, XNPreeditAttributes, va_nested_list,
-        	     		 NULL);
-        	    XFree(va_nested_list);
-    		}
-#endif /* FULL_R5 */	    		
-#endif /* OW_I18N */	
-			    
-	    } else {
-		/* Restore pixels that were overwritten by caret */
-		XCopyArea(display, panel->caret_bg_pixmap, pw_xid,
-			  gc_list[SCREEN_SET_GC],
-			  0, 0, panel->caret_width, panel->caret_height,
-			  x, y - panel->caret_ascent);
-	    }
-	}
-    PANEL_END_EACH_PAINT_WINDOW
 }
 
 
 static void
-paint_text(ip)
+paint_text(ip)		/* motif-on-qt: the item is a Qt line edit */
     Item_info      *ip;
 {
-    if (xvq_sync(ip))		/* motif-on-qt: Qt shows it */
-	return;
-    /* compute the caret position */
-    update_value_offset(ip, 0, 0, 1);
-    update_caret_offset(ip, 0, 0);
-
-    paint_value(ip, PV_HIGHLIGHT );
+    xvq_sync(ip);
 }
 
 
-/*
- * paint_value clears the value rect for ip and paints the string value
- * clipped to the left of the rect.
- */
+/* motif-on-qt: the item is a Qt line edit, which shows the value */
 static void
 paint_value(ip, highlight)
     register Item_info *ip;
     int          highlight;
 {
-    register Text_info *dp;
-    register Panel_info *panel = ip->panel;
-    int             i, j, len;
-    Xv_Drawable_info *info;
-    Xv_Window       pw;
-    CHAR           *str;
-    int		    x;
-    int		    y;
-    int		    btnop;
-
-    if (xvq_sync(ip))		/* motif-on-qt: Qt shows it */
-	return;
-
-    if (!panel->status.painted)
-	return;
-    dp = TEXT_FROM_ITEM(ip);
-    x = ip->value_rect.r_left;
-    y = ip->value_rect.r_top;
-
-    /* Clear the caret and value rect.
-     * Set the colors for the Clear and Set GC's.
-     */
-    PANEL_EACH_PAINT_WINDOW(panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	screen_adjust_gc_color(pw, SCREEN_SET_GC);
-	panel_clear_pw_rect(pw, ip->value_rect);
-    PANEL_END_EACH_PAINT_WINDOW
-    if (panel->kbd_focus_item == ip)
-	/* Since part of the caret may lie outside the value rect,
-	 * we need to call paint_caret to make sure all of the
-	 * caret has been removed.
-	 */
-	paint_caret(ip, FALSE);
-
-    /* Get the actual characters which will be displayed */
-    len = dp->last_char - dp->first_char + 2;
-    if (len) {
-	str = (CHAR *) xv_malloc(len*sizeof(CHAR));
-	for (j = 0, i = dp->first_char; i <= dp->last_char; i++, j++)
-#ifdef OW_I18N
-	    str[j] = dp->value_wc[i];
-#else
-	    str[j] = dp->value[i];
-#endif /* OW_I18N */
-	str[len - 1] = '\0';
-
-	/* Draw the left scrolling button if needed */
-	if (dp->first_char)
-        {
-            btnop = OLGX_SCROLL_BACKWARD;
-            if (dp->flags & LEFT_SCROLL_BTN_SELECTED)
-                btnop |= OLGX_INVOKED ;
-            draw_scroll_btn(ip, btnop );
-        }
-
-	/* Draw the text */
-	if (dp->first_char)
-	    x += dp->scroll_btn_width;
-#ifdef OW_I18N
-	if (dp->mask_wc == (wchar_t)'\0') /* not masked */
-#else
-	if (dp->mask == '\0') /* not masked */
-#endif /* OW_I18N */
-	{
-	    PANEL_EACH_PAINT_WINDOW(panel, pw)
-#ifdef OW_I18N
-		panel_paint_text(pw, ip->value_fontset_id, 
-				ip->color_index,
-				x, y+dp->font_home, str);
-#else
-		panel_paint_text(pw, ip->value_font_xid, ip->color_index,
-				 x, y+dp->font_home, str);
-#endif /* OW_I18N */
-	    PANEL_END_EACH_PAINT_WINDOW
-	} else {		/* masked */
-	    CHAR           *buf;
-	    int             length, i;
-	    length = dp->last_char - dp->first_char + 2;
-	    buf = (CHAR *) xv_malloc(length*sizeof(CHAR));
-	    for (j = 0, i = dp->first_char; i <= dp->last_char; i++, j++)
-#ifdef OW_I18N
-		buf[j] = dp->mask_wc; buf[length - 1] = '\0';
-#else
-		buf[j] = dp->mask; buf[length - 1] = '\0';
-#endif /* OW_I18N */
-
-	    PANEL_EACH_PAINT_WINDOW(panel, pw)
-#ifdef OW_I18N
-		panel_paint_text(pw, ip->value_fontset_id, 
-				 ip->color_index,
-				 x, y+dp->font_home, buf);
-#else
-		panel_paint_text(pw, ip->value_font_xid, ip->color_index,
-				 x, y+dp->font_home, buf);
-#endif /* OW_I18N */
-	    PANEL_END_EACH_PAINT_WINDOW
-	    free(buf);
-	}
-
-	/* Draw the right scrolling button if needed */
-#ifdef OW_I18N
-	if (dp->last_char < ((int)wslen(dp->value_wc) - 1))
-#else
-	if (dp->last_char < ((int)strlen(dp->value) - 1))
-#endif /* OW_I18N */
-        {
-            btnop = OLGX_SCROLL_FORWARD;
-            if (dp->flags & RIGHT_SCROLL_BTN_SELECTED)
-                btnop |= OLGX_INVOKED ;
-            draw_scroll_btn(ip, btnop );
-        }
-
-	free((char *) str);
-
-    }
-    /* Underline the text (optional) */
-    if (dp->flags & UNDERLINED) {
-	y = rect_bottom(&ip->value_rect);
-	if (ip->panel->status.three_d) {
-	    /* 3D text ledge is 2 pixels high.  (2D is 1 pixel high.) */
-	    y--;
-	}
-	PANEL_EACH_PAINT_WINDOW(panel, pw)
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    olgx_draw_text_ledge(panel->ginfo, xv_xid(info),
-	        ip->value_rect.r_left, y,
-		ip->value_rect.r_width);
-	PANEL_END_EACH_PAINT_WINDOW
-    }
-    if (highlight) {
-	/* re-highlight if this is a selection item */
-	if (ip == panel->sel_holder[PANEL_SEL_PRIMARY])
-	    text_seln_highlight(panel, ip, PANEL_SEL_PRIMARY);
-	if (ip == panel->sel_holder[PANEL_SEL_SECONDARY])
-	    text_seln_highlight(panel, ip, PANEL_SEL_SECONDARY);
-    }
-
-#ifdef PAINT_BOX
-    paint_box(ip, pw);	/* ... used to debug painting problems */
-#endif	/* PAINT_BOX */
-
-    if (panel->kbd_focus_item == ip)
-	paint_caret(ip, TRUE);
-
-    if (inactive(ip)) {
-	Xv_Screen      screen;
-	GC             *gc_list;
-	DRAWABLE_INFO_MACRO(pw, info);
-	screen = xv_screen(info);
-	gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	screen_adjust_gc_color(pw, SCREEN_INACTIVE_GC);
-	XFillRectangle(xv_display(info), xv_xid(info),
-		       gc_list[SCREEN_INACTIVE_GC],
-		       ip->value_rect.r_left, ip->value_rect.r_top,
-		       ip->value_rect.r_width, ip->value_rect.r_height);
-    }
+    xvq_sync(ip);
 }
 
 

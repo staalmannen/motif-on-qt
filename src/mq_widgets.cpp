@@ -4,11 +4,21 @@
 #include <QFontDatabase>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QProgressBar>
+#include <QSlider>
+#include <QStyleOptionButton>
+#include <QToolButton>
+#include <QStylePainter>
 #include <QListWidget>
 #include <QImage>
 #include <QIcon>
 #include <QPixmap>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -22,6 +32,7 @@
 
 QWidget *mq_window_qwidget (Window win);
 void mq_queue_xevent (const XEvent &e);
+extern "C" void mq_xwindow_child_focus_changed (QWidget *child, bool in);
 extern "C" void mq_window_child_focus (QWidget *top, bool in);
 extern bool mq_exiting;
 
@@ -92,6 +103,7 @@ protected:
   {
     Base::focusInEvent (e);
     if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (this->window (), true);
+    if (e->reason () != Qt::ActiveWindowFocusReason) mq_xwindow_child_focus_changed (this, true);
     if (!rec->quiet && e->reason () != Qt::ActiveWindowFocusReason) notify (rec, MQ_EDIT_FOCUS_IN);
   }
   void focusOutEvent (QFocusEvent *e) override
@@ -102,6 +114,8 @@ protected:
     if (e->reason () == Qt::ActiveWindowFocusReason) mq_window_child_focus (this->window (), false);
     if (!rec->quiet && e->reason () != Qt::ActiveWindowFocusReason && e->reason () != Qt::PopupFocusReason)
       notify (rec, MQ_EDIT_FOCUS_OUT);
+    if (e->reason () != Qt::ActiveWindowFocusReason && e->reason () != Qt::PopupFocusReason)
+      mq_xwindow_child_focus_changed (this, false);
   }
 };
 
@@ -125,6 +139,24 @@ public:
     auto moved = [this] { if (!rec->quiet && (rec->flags & MQ_EDIT_REPORT_CURSOR)) notify (rec, MQ_EDIT_CURSOR); };
     connect (this, &QPlainTextEdit::cursorPositionChanged, this, moved);
     connect (this, &QPlainTextEdit::selectionChanged, this, moved);
+  }
+protected:
+  /* MQ_EDIT_TOOLKIT_MENU: the right button is the toolkit's (ignored, it
+   * reaches the parent X window) */
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    if (e->button () == Qt::RightButton && (rec->flags & MQ_EDIT_TOOLKIT_MENU)) { e->ignore (); return; }
+    Field<QPlainTextEdit>::mousePressEvent (e);
+  }
+  void mouseReleaseEvent (QMouseEvent *e) override
+  {
+    if (e->button () == Qt::RightButton && (rec->flags & MQ_EDIT_TOOLKIT_MENU)) { e->ignore (); return; }
+    Field<QPlainTextEdit>::mouseReleaseEvent (e);
+  }
+  void contextMenuEvent (QContextMenuEvent *e) override
+  {
+    if (rec->flags & MQ_EDIT_TOOLKIT_MENU) { e->ignore (); return; }
+    Field<QPlainTextEdit>::contextMenuEvent (e);
   }
 };
 
@@ -197,7 +229,7 @@ void mq_line_edit_set_notify (MqLineEdit *e, MqWidgetNotify notify, void *data)
 }
 
 long mq_line_edit_id (MqLineEdit *e) { return e ? e->id : 0; }
-Window mq_line_edit_parent (MqLineEdit *e) { return e ? e->parent : None; }
+Window mq_line_edit_parent (MqLineEdit *e) { return e && e->w ? e->parent : None; }
 
 void mq_line_edit_set_geometry (MqLineEdit *e, int x, int y, int width, int height)
 {
@@ -376,6 +408,17 @@ int mq_line_edit_has_focus (MqLineEdit *e) { return e && e->w && e->w->hasFocus 
 
 /* ---- MqList: a Qt list view showing a toolkit's list box ---- */
 
+/* a click in a list or tree view, which take no keyboard focus, is a
+ * click in the X window around it: in X that window gets the focus, keys
+ * then go to the toolkit (XView's panel moves its keyboard focus by it);
+ * focus already inside the window stays where it is */
+static void focus_toolkit_window (QWidget *view)
+{
+  QWidget *p = view->parentWidget ();
+  QWidget *f = QApplication::focusWidget ();
+  if (p && !(f && (f == p || p->isAncestorOf (f)))) p->setFocus (Qt::MouseFocusReason);
+}
+
 struct MqList {
   QPointer<QListWidget> w;
   Window parent = None;
@@ -448,6 +491,7 @@ protected:
   void mousePressEvent (QMouseEvent *e) override
   {
     if (e->button () != Qt::LeftButton) { e->ignore (); return; }
+    focus_toolkit_window (this);
     held = true;
     last = row_at (e->position ().toPoint ());
     list_notify (rec, MQ_LIST_PRESSED | list_mods (e), last);
@@ -530,7 +574,7 @@ void mq_list_destroy (MqList *l)
   delete l;
 }
 
-Window mq_list_parent (MqList *l) { return l ? l->parent : None; }
+Window mq_list_parent (MqList *l) { return l && l->w ? l->parent : None; }
 
 void mq_list_set_notify (MqList *l, MqListNotify notify, void *data)
 {
@@ -651,6 +695,19 @@ int mq_list_top (MqList *l)
   return i.isValid () ? i.row () : 0;
 }
 
+int mq_list_row_rect (MqList *l, int row, int *x, int *y, int *width, int *height)
+{
+  if (!l || !l->w || row < 0 || row >= l->w->count ()) return 0;
+  QListWidget *w = l->w;
+  /* laid out now, not at the next paint */
+  w->doItemsLayout ();
+  QRect r = w->visualItemRect (w->item (row));
+  if (!r.isValid () || !w->viewport ()->rect ().intersects (r)) return 0;
+  QPoint p = w->viewport ()->mapTo (w, r.topLeft ()) + w->pos ();
+  *x = p.x (); *y = p.y (); *width = r.width (); *height = r.height ();
+  return 1;
+}
+
 }  // extern "C"
 
 QWidget *mq_list_qwidget (MqList *l) { return l ? l->w.data () : nullptr; }
@@ -720,6 +777,7 @@ protected:
   void mousePressEvent (QMouseEvent *e) override
   {
     if (e->button () != Qt::LeftButton) { e->ignore (); return; }
+    focus_toolkit_window (this);
     if (QTreeWidgetItem *it = arrow_at (e->position ().toPoint ())) {
       it->setExpanded (!it->isExpanded ());   /* reported; the toolkit decides */
       return;
@@ -923,3 +981,394 @@ int mq_tree_top (MqTree *t)
 }  // extern "C"
 
 QWidget *mq_tree_qwidget (MqTree *t) { return t ? t->w.data () : nullptr; }
+
+/* ---- MqButton: Qt buttons, check boxes and combo boxes for a toolkit's ---- */
+
+struct MqButton {
+  QPointer<QWidget> w;
+  Window parent = None;
+  int kind = MQ_BUTTON_PUSH;
+  int flags = 0;
+  long color = -1;
+  QRect geometry;
+  QByteArray text;
+  QImage image;          /* as given */
+  bool mono = false;
+  QVector<QByteArray> texts;              /* a combo box's entries */
+  QVector<const unsigned int *> icons;
+  MqButtonNotify notify = nullptr;
+  void *data = nullptr;
+  QAbstractButton *button () const { return qobject_cast<QAbstractButton *> (w.data ()); }
+  QComboBox *combo () const { return qobject_cast<QComboBox *> (w.data ()); }
+};
+
+namespace {
+
+QPixmap mono_pixmap (QImage im, const QColor &c)
+{
+  QPainter p (&im);
+  p.setCompositionMode (QPainter::CompositionMode_SourceIn);
+  p.fillRect (im.rect (), c);
+  p.end ();
+  return QPixmap::fromImage (im);
+}
+
+/* a button with only a menu arrow: in the middle, however small */
+void arrow_button (QStylePainter &p, QStyleOptionButton o)
+{
+  p.drawControl (QStyle::CE_PushButtonBevel, o);
+  int a = qMin (o.rect.width (), o.rect.height ()) * 2 / 3;
+  QRect r (0, 0, a, a);
+  r.moveCenter (o.rect.center ());
+  o.rect = r;
+  p.drawPrimitive (QStyle::PE_IndicatorArrowDown, o);
+}
+
+/* Qt shows the press; the event then goes on to the X window around the
+ * button, where the toolkit acts on it */
+template <class Base> class Button : public Base {
+public:
+  MqButton *rec;
+  Button (MqButton *r, QWidget *parent) : Base (parent), rec (r)
+  {
+    this->setFocusPolicy (Qt::NoFocus);
+    this->setCheckable (r->kind == MQ_BUTTON_CHOICE || r->kind == MQ_BUTTON_CHECK || r->kind == MQ_BUTTON_RADIO);
+    this->setAutoExclusive (false);
+  }
+protected:
+  void nextCheckState () override {}   /* the toolkit's to decide */
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    Base::mousePressEvent (e);
+    focus_toolkit_window (this);
+    e->ignore ();
+  }
+  void mouseMoveEvent (QMouseEvent *e) override { Base::mouseMoveEvent (e); e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { Base::mouseReleaseEvent (e); e->ignore (); }
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    QStyleOptionButton o;
+    this->initStyleOption (&o);
+    if (rec->flags & MQ_BUTTON_FOCUS) o.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+    if (rec->kind == MQ_BUTTON_CHECK) { p.drawControl (QStyle::CE_CheckBox, o); return; }
+    if (rec->kind == MQ_BUTTON_RADIO) { p.drawControl (QStyle::CE_RadioButton, o); return; }
+    bool menu = rec->flags & MQ_BUTTON_MENU;
+    if (menu && o.text.isEmpty () && o.icon.isNull ()) { arrow_button (p, o); return; }
+    if (menu) o.features |= QStyleOptionButton::HasMenu;
+    p.drawControl (QStyle::CE_PushButton, o);
+  }
+};
+
+class Arrow : public QToolButton {
+public:
+  Arrow (MqButton *r, QWidget *parent) : QToolButton (parent)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setArrowType (r->kind == MQ_BUTTON_ARROW_UP ? Qt::UpArrow : Qt::DownArrow);
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    QToolButton::mousePressEvent (e);
+    focus_toolkit_window (this);
+    e->ignore ();
+  }
+  void mouseMoveEvent (QMouseEvent *e) override { QToolButton::mouseMoveEvent (e); e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { QToolButton::mouseReleaseEvent (e); e->ignore (); }
+};
+
+/* shows the toolkit's value; the toolkit drags it */
+class Slider : public QSlider {
+public:
+  MqButton *rec;
+  Slider (MqButton *r, QWidget *parent) : QSlider (parent), rec (r) { setFocusPolicy (Qt::NoFocus); }
+  int metric (QStyle::PixelMetric m) const
+  {
+    QStyleOptionSlider o;
+    initStyleOption (&o);
+    return style ()->pixelMetric (m, &o, this);
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    focus_toolkit_window (this);
+    e->ignore ();
+  }
+  void mouseMoveEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { e->ignore (); }
+  void wheelEvent (QWheelEvent *e) override { e->ignore (); }
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    QStyleOptionSlider o;
+    initStyleOption (&o);
+    o.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+    if (tickPosition () != NoTicks) o.subControls |= QStyle::SC_SliderTickmarks;
+    if (rec->flags & MQ_BUTTON_DOWN) {
+      o.activeSubControls = QStyle::SC_SliderHandle;
+      o.state |= QStyle::State_Sunken;
+    }
+    if (rec->flags & MQ_BUTTON_FOCUS) o.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+    p.drawComplexControl (QStyle::CC_Slider, o);
+  }
+};
+
+class Combo : public QComboBox {
+public:
+  MqButton *rec;
+  Combo (MqButton *r, QWidget *parent) : QComboBox (parent), rec (r)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    /* never wider than the toolkit made it */
+    setSizeAdjustPolicy (QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    connect (this, QOverload<int>::of (&QComboBox::activated), this,
+             [this] (int i) { if (rec->notify) rec->notify (rec, i, rec->data); });
+  }
+  void showPopup () override
+  {
+    /* the list shows its entries whole, however narrow the box */
+    view ()->setMinimumWidth (view ()->sizeHintForColumn (0) + 2 * view ()->frameWidth ()
+                              + style ()->pixelMetric (QStyle::PM_ScrollBarExtent));
+    QComboBox::showPopup ();
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    focus_toolkit_window (this);
+    if (e->button () == Qt::LeftButton) QComboBox::mousePressEvent (e);
+    else e->ignore ();
+  }
+  void mouseReleaseEvent (QMouseEvent *e) override
+  {
+    if (e->button () == Qt::LeftButton) QComboBox::mouseReleaseEvent (e);
+    else e->ignore ();
+  }
+  void wheelEvent (QWheelEvent *e) override { e->ignore (); }   /* scrolling a panel changes nothing */
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    if (rec->flags & MQ_BUTTON_NO_LABEL) {
+      QStyleOptionButton b;
+      b.initFrom (this);
+      b.state |= view ()->isVisible () ? QStyle::State_Sunken : QStyle::State_Raised;
+      if (rec->flags & MQ_BUTTON_FOCUS) b.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+      arrow_button (p, b);
+      return;
+    }
+    QStyleOptionComboBox o;
+    initStyleOption (&o);
+    if (rec->flags & MQ_BUTTON_FOCUS) o.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+    p.drawComplexControl (QStyle::CC_ComboBox, o);
+    p.drawControl (QStyle::CE_ComboBoxLabel, o);
+  }
+};
+
+void button_icon (MqButton *b)
+{
+  QAbstractButton *w = b->button ();
+  if (!w) return;
+  if (b->image.isNull ()) { w->setIcon (QIcon ()); return; }
+  w->setIconSize (b->image.size ());
+  w->setIcon (QIcon (b->mono ? mono_pixmap (b->image, w->palette ().color (QPalette::ButtonText))
+                             : QPixmap::fromImage (b->image)));
+}
+
+}  // namespace
+
+extern "C" {
+
+MqButton *mq_button_new (Display *, Window parent, int kind)
+{
+  mq_ensure_app ();
+  QWidget *pw = mq_window_qwidget (parent);
+  if (!pw) return nullptr;
+  auto *b = new MqButton;
+  b->parent = parent;
+  b->kind = kind;
+  switch (kind) {
+  case MQ_BUTTON_CHECK: b->w = new Button<QCheckBox> (b, pw); break;
+  case MQ_BUTTON_RADIO: b->w = new Button<QRadioButton> (b, pw); break;
+  case MQ_BUTTON_COMBO: b->w = new Combo (b, pw); break;
+  case MQ_BUTTON_ARROW_UP:
+  case MQ_BUTTON_ARROW_DOWN: b->w = new Arrow (b, pw); break;
+  case MQ_BUTTON_SLIDER: b->w = new Slider (b, pw); break;
+  case MQ_BUTTON_PROGRESS: {
+    auto *w = new QProgressBar (pw);
+    w->setTextVisible (false);
+    b->w = w;
+    break;
+  }
+  default: {
+    auto *w = new Button<QPushButton> (b, pw);
+    w->setAutoDefault (false);
+    b->w = w;
+  }
+  }
+  b->w->hide ();
+  return b;
+}
+
+void mq_button_destroy (MqButton *b)
+{
+  if (!b) return;
+  b->notify = nullptr;
+  delete b->w.data ();
+  delete b;
+}
+
+Window mq_button_parent (MqButton *b) { return b && b->w ? b->parent : None; }
+int mq_button_kind (MqButton *b) { return b ? b->kind : -1; }
+int mq_button_flags (MqButton *b) { return b ? b->flags : 0; }
+
+void mq_button_set_geometry (MqButton *b, int x, int y, int width, int height)
+{
+  if (!b || !b->w) return;
+  QRect g (x, y, qMax (1, width), qMax (1, height));
+  if (g == b->geometry) return;
+  b->geometry = g;
+  b->w->setGeometry (g);
+}
+
+void mq_button_set_visible (MqButton *b, int visible)
+{
+  if (!b || !b->w || !b->w->isHidden () == !!visible) return;
+  b->w->setVisible (visible);
+  if (visible) b->w->raise ();
+}
+
+void mq_button_set_name (MqButton *b, const char *name)
+{
+  if (b && b->w) b->w->setObjectName (QString::fromUtf8 (name ? name : ""));
+}
+
+void mq_button_set_flags (MqButton *b, int flags)
+{
+  if (!b || !b->w || flags == b->flags) return;
+  int changed = flags ^ b->flags;
+  b->flags = flags;
+  if (changed & MQ_BUTTON_DISABLED) b->w->setEnabled (!(flags & MQ_BUTTON_DISABLED));
+  if (changed & MQ_BUTTON_BOLD) {
+    QFont f = b->w->font ();
+    f.setBold (flags & MQ_BUTTON_BOLD);
+    b->w->setFont (f);
+  }
+  if (QAbstractButton *w = b->button ()) {
+    if (changed & MQ_BUTTON_CHECKED) w->setChecked (flags & MQ_BUTTON_CHECKED);
+    if (changed & MQ_BUTTON_DOWN) w->setDown (flags & MQ_BUTTON_DOWN);
+  }
+  if (auto *p = qobject_cast<QPushButton *> (b->w.data ())) {
+    if (changed & MQ_BUTTON_DEFAULT) p->setDefault (flags & MQ_BUTTON_DEFAULT);
+    if (changed & MQ_BUTTON_FLAT) p->setFlat (flags & MQ_BUTTON_FLAT);
+  }
+  b->w->update ();
+}
+
+void mq_button_set_text (MqButton *b, const char *utf8)
+{
+  QAbstractButton *w = b ? b->button () : nullptr;
+  if (!w || b->text == (utf8 ? utf8 : "")) return;
+  b->text = utf8 ? utf8 : "";
+  w->setText (QString::fromUtf8 (b->text).replace ('&', QLatin1String ("&&")));
+}
+
+void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int height, int mono)
+{
+  if (!b || !b->button ()) return;
+  QImage im;
+  if (argb && width > 0 && height > 0)
+    im = QImage ((const uchar *) argb, width, height, width * 4, QImage::Format_ARGB32).copy ();
+  if (im == b->image && !!mono == b->mono) return;
+  b->image = im;
+  b->mono = mono;
+  button_icon (b);
+}
+
+void mq_button_set_color (MqButton *b, long text)
+{
+  if (!b || !b->w || text == b->color) return;
+  b->color = text;
+  QPalette p = QApplication::palette (b->w);
+  if (text >= 0) {
+    QColor c ((text >> 16) & 0xff, (text >> 8) & 0xff, text & 0xff);
+    for (QPalette::ColorGroup g : { QPalette::Active, QPalette::Inactive }) {
+      p.setColor (g, QPalette::ButtonText, c);
+      p.setColor (g, QPalette::WindowText, c);
+    }
+  }
+  b->w->setPalette (p);
+  button_icon (b);
+}
+
+void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int current)
+{
+  QComboBox *w = b ? b->combo () : nullptr;
+  if (!w) return;
+  bool same = n == b->texts.size ();
+  for (int i = 0; same && i < n; i++)
+    same = b->texts[i] == (items[i].text ? items[i].text : "") && b->icons[i] == items[i].icon;
+  if (!same) {
+    b->texts.clear ();
+    b->icons.clear ();
+    w->clear ();
+    QSize size = QSize (16, 16);
+    for (int i = 0; i < n; i++) {
+      const MqListItem &it = items[i];
+      b->texts << QByteArray (it.text ? it.text : "");
+      b->icons << it.icon;
+      QIcon icon;
+      if (it.icon && it.icon_width > 0 && it.icon_height > 0) {
+        QImage im = QImage ((const uchar *) it.icon, it.icon_width, it.icon_height, it.icon_width * 4,
+                            QImage::Format_ARGB32).copy ();
+        icon = QIcon (QPixmap::fromImage (im));
+        size = size.expandedTo (im.size ());
+      }
+      w->addItem (icon, QString::fromUtf8 (b->texts.last ()));
+    }
+    w->setIconSize (size);
+  }
+  if (w->currentIndex () != current) w->setCurrentIndex (current);
+}
+
+void mq_button_set_slider (MqButton *b, int vertical, int length, int pos, int ticks)
+{
+  auto *w = b ? qobject_cast<QSlider *> (b->w.data ()) : nullptr;
+  if (!w) return;
+  /* a pixel is this many steps, so that the ticks come out evenly */
+  int scale = qMax (1, ticks - 1);
+  w->setOrientation (vertical ? Qt::Vertical : Qt::Horizontal);
+  w->setRange (0, qMax (1, length) * scale);
+  w->setValue (pos * scale);
+  w->setTickPosition (ticks <= 0 ? QSlider::NoTicks : vertical ? QSlider::TicksRight : QSlider::TicksBelow);
+  w->setTickInterval (ticks == 1 ? w->maximum () + 1 : qMax (1, length));
+}
+
+void mq_button_set_progress (MqButton *b, int vertical, int length, int pos)
+{
+  auto *w = b ? qobject_cast<QProgressBar *> (b->w.data ()) : nullptr;
+  if (!w) return;
+  w->setOrientation (vertical ? Qt::Vertical : Qt::Horizontal);
+  w->setRange (0, qMax (1, length));
+  w->setValue (qBound (0, pos, w->maximum ()));
+}
+
+int mq_button_slider_handle (MqButton *b)
+{
+  auto *w = b && b->kind == MQ_BUTTON_SLIDER ? static_cast<Slider *> (b->w.data ()) : nullptr;
+  return w ? w->metric (QStyle::PM_SliderLength) : 0;
+}
+
+int mq_button_slider_thickness (MqButton *b)
+{
+  auto *w = b && b->kind == MQ_BUTTON_SLIDER ? static_cast<Slider *> (b->w.data ()) : nullptr;
+  return w ? w->metric (QStyle::PM_SliderThickness) : 0;
+}
+
+void mq_button_set_notify (MqButton *b, MqButtonNotify notify, void *data)
+{
+  if (!b) return;
+  b->notify = notify;
+  b->data = data;
+}
+
+}  // extern "C"

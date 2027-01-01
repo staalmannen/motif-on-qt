@@ -28,7 +28,8 @@ quit"` (see docs/testing.md).
   `config.h` are ours; Vendor.c is built with its VendorShell renamed);
   `src/xpm.cpp` the Xpm API; `src/xim.cpp` input methods (XIM, XmIm);
   `src/xaw_qt.cpp` Qt style faces for Athena's buttons, labels, scroll bars
-  and menus (behaviour stays libXaw's), and Text as a Qt plain text edit
+  and menus (behaviour stays libXaw's; SimpleMenus of plain entries run as
+  Qt menus from XtPopup: `mq_xaw_run_menu`), and Text as a Qt plain text edit
   (mq_widgets.h; the source stays the model, keys bound to other actions
   go to Xt: `mq_translation_actions`), List as a Qt list view on Xaw's
   grid (clicks go to its translations as button events at the item)
@@ -52,16 +53,25 @@ quit"` (see docs/testing.md).
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
   `libxview/panel/p_txt.c` text items as Qt line edits, `p_list.c`
-  scrolling lists as Qt list views;
+  scrolling lists as Qt list views (rows edited in place under a Qt line edit, no XView row drawing left); `p_btn.c`/`p_ambtn.c`/`p_choice.c`
+  buttons and choices as Qt push buttons, check boxes, radio buttons and combo
+  boxes (xvq_btn.c, ours: a set in each view of a split panel; mouse events go on
+  to XView, which decides), `p_slider.c` sliders as Qt sliders, `p_num_txt.c`
+  numeric fields' arrows as Qt tool buttons, `p_gauge.c` gauges as Qt
+  progress bars (the same way); text items and
+  lists also have one Qt widget in each view (`xvq_in_view`), `p_set.c` keeps
+  the focus in a text field just clicked when its window becomes active;
+  `libxview/menu/om_public.c` menus (`om_render.c` trimmed to item sizes)
+  (menu_show) as Qt menus, the choice put back through menu_done;
   `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
   txt_once.c) text subwindows as Qt plain text edits;
-  `libxview/notice/notice_pt.c` and `notice_set.c` blocking notices as Qt
-  message boxes, `libxview/file_chooser/file_chsr.c` the file chooser as
+  `libxview/notice/` notices as Qt message boxes (non-blocking ones
+  polled by an itimer; notice_ol.c/notice_itm.c drawing removed), `libxview/file_chooser/file_chsr.c` the file chooser as
   Qt's file dialog (mq_dialogs.h)
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
   FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
-  plain text edit, list or tree view inside an X window, reporting back as
+  plain text edit, list or tree view, button, check box, combo box, slider or progress bar inside an X window, reporting back as
   ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
