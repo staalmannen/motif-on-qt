@@ -34,6 +34,7 @@
 
 /* motif-on-qt: Qt's check boxes (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 /**************************************************************************
@@ -53,6 +54,10 @@ draw_checkbutton( FL_OBJECT * ob )
         return;
 
     fl_draw_box( ob->boxtype, ob->x, ob->y, ob->w, ob->h, ob->col1, ob->bw );
+
+    /* motif-on-qt: a Qt check box, label and all */
+    if ( ob->type != FL_RETURN_BUTTON && xfq_mark( ob, MQ_BUTTON_CHECK ) )
+        return;
 
     ww = hh = 0.6 * FL_min( ob->w, ob->h );
     xx = ob->x + 4.5;

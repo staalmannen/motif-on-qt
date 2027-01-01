@@ -37,6 +37,7 @@
 
 /* motif-on-qt: Qt's push buttons (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 #define ISTABBOX( t )   (    t == FL_TOPTAB_UPBOX                  \
                           || t == FL_SELECTED_TOPTAB_UPBOX         \
@@ -120,7 +121,35 @@ fli_draw_button( FL_OBJECT * obj )
          && obj->type != FL_HIDDEN_BUTTON
          && obj->type != FL_HIDDEN_RET_BUTTON )
     {
-        int state = 0;
+        int state = 0,
+            stays = obj->type == FL_PUSH_BUTTON || obj->type == FL_RADIO_BUTTON,
+            inside = fl_is_center_lalign( obj->align ),
+            outside = fl_is_outside_lalign( obj->align );
+        MqButton *b = NULL;
+
+        /* a Qt push button (pixmap and bitmap buttons draw on it, so
+           theirs is painted) */
+        if ( obj->objclass == FL_BUTTON )
+            b = xfq_btn( obj, ! outside && ( ! inside || ! xfq_plain_label( obj ) )
+                              && obj->label && *obj->label ? -1
+                              : stays ? MQ_BUTTON_CHOICE : MQ_BUTTON_PUSH );
+        if ( b )
+        {
+            if ( outside )
+                mq_button_set_text( b, "" );
+            else
+                xfq_btn_label( obj, b );
+            mq_button_set_background( b, xfq_rgb( sp->val ? obj->col2 : obj->col1 ) );
+            xfq_btn_show( obj, b,
+                          ( stays && sp->val ? MQ_BUTTON_CHECKED : 0 )
+                          | ( sp->is_pushed || ( ! stays && sp->val ) ? MQ_BUTTON_DOWN : 0 )
+                          | ( obj->type == FL_RETURN_BUTTON ? MQ_BUTTON_DEFAULT : 0 )
+                          | ( obj->type == FL_MENU_BUTTON ? MQ_BUTTON_MENU : 0 ),
+                          obj->x, obj->y, obj->w, obj->h );
+            if ( outside )
+                fl_draw_object_label( obj );
+            return;
+        }
 
         if ( sp->val || sp->is_pushed )
             state |= MQ_STYLE_SUNKEN;
@@ -150,6 +179,9 @@ fli_draw_button( FL_OBJECT * obj )
             fl_draw_object_label( obj );
         return;
     }
+
+    if ( obj->objclass == FL_BUTTON )
+        xfq_btn_forget( obj );      /* was a plain button before */
 
     if ( FL_IS_UPBOX( obj->boxtype ) && ( sp->val || sp->is_pushed ) )
         fl_draw_box( FL_TO_DOWNBOX( obj->boxtype ), obj->x, obj->y, obj->w,
@@ -521,6 +553,7 @@ handle_button( FL_OBJECT * obj,
             break;
 
         case FL_FREEMEM :
+            xfq_btn_forget( obj );      /* motif-on-qt */
             if ( ( cleanup = lookup_cleanupfunc( obj->objclass ) ) )
                 cleanup( sp );
             free_pixmap( sp );

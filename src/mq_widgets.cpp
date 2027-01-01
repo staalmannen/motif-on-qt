@@ -990,6 +990,7 @@ struct MqButton {
   int kind = MQ_BUTTON_PUSH;
   int flags = 0;
   long color = -1;
+  long background = -1;
   QRect geometry;
   QByteArray text;
   QImage image;          /* as given */
@@ -1266,10 +1267,19 @@ void mq_button_set_flags (MqButton *b, int flags)
 
 void mq_button_set_text (MqButton *b, const char *utf8)
 {
-  QAbstractButton *w = b ? b->button () : nullptr;
-  if (!w || b->text == (utf8 ? utf8 : "")) return;
+  if (!b || !b->w || b->text == (utf8 ? utf8 : "")) return;
   b->text = utf8 ? utf8 : "";
-  w->setText (QString::fromUtf8 (b->text).replace ('&', QLatin1String ("&&")));
+  if (auto *bar = qobject_cast<QProgressBar *> (b->w.data ())) {
+    bar->setFormat (QString::fromUtf8 (b->text));
+    bar->setTextVisible (!b->text.isEmpty ());
+    return;
+  }
+  QAbstractButton *w = b->button ();
+  if (!w) return;
+  QString t = QString::fromUtf8 (b->text);
+  if (!(b->flags & MQ_BUTTON_MNEMONIC)) t.replace ('&', QLatin1String ("&&"));
+  w->setText (t);
+  w->setShortcut (QKeySequence ());   /* keys are the toolkit's */
 }
 
 void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int height, int mono)
@@ -1284,20 +1294,42 @@ void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int 
   button_icon (b);
 }
 
+static void button_palette (MqButton *b)
+{
+  QPalette p = QApplication::palette (b->w);
+  auto rgb = [] (long c) { return QColor ((c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff); };
+  if (b->color >= 0)
+    for (QPalette::ColorGroup g : { QPalette::Active, QPalette::Inactive }) {
+      p.setColor (g, QPalette::ButtonText, rgb (b->color));
+      p.setColor (g, QPalette::WindowText, rgb (b->color));
+    }
+  if (b->background >= 0) p.setColor (QPalette::Button, rgb (b->background));
+  b->w->setPalette (p);
+  button_icon (b);
+}
+
 void mq_button_set_color (MqButton *b, long text)
 {
   if (!b || !b->w || text == b->color) return;
   b->color = text;
-  QPalette p = QApplication::palette (b->w);
-  if (text >= 0) {
-    QColor c ((text >> 16) & 0xff, (text >> 8) & 0xff, text & 0xff);
-    for (QPalette::ColorGroup g : { QPalette::Active, QPalette::Inactive }) {
-      p.setColor (g, QPalette::ButtonText, c);
-      p.setColor (g, QPalette::WindowText, c);
-    }
-  }
-  b->w->setPalette (p);
-  button_icon (b);
+  button_palette (b);
+}
+
+void mq_button_set_background (MqButton *b, long color)
+{
+  if (!b || !b->w || color == b->background) return;
+  b->background = color;
+  button_palette (b);
+}
+
+void mq_button_set_font (MqButton *b, int pixels, int bold, int italic)
+{
+  if (!b || !b->w) return;
+  QFont f = QApplication::font (b->w);
+  if (pixels > 0) f.setPixelSize (pixels);
+  f.setBold (bold);
+  f.setItalic (italic);
+  if (f != b->w->font ()) b->w->setFont (f);
 }
 
 void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int current)

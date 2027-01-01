@@ -228,7 +228,8 @@ enum {   /* mq_button_set_flags */
   MQ_BUTTON_MENU = 1 << 5,       /* a menu arrow */
   MQ_BUTTON_FOCUS = 1 << 6,      /* the toolkit's keyboard focus is here */
   MQ_BUTTON_BOLD = 1 << 7,
-  MQ_BUTTON_NO_LABEL = 1 << 8    /* combo box: the arrow only */
+  MQ_BUTTON_NO_LABEL = 1 << 8,   /* combo box: the arrow only */
+  MQ_BUTTON_MNEMONIC = 1 << 9    /* an & in the text underlines the next letter (&& is an &) */
 };
 MqButton *mq_button_new (Display *dpy, Window parent, int kind);
 void mq_button_destroy (MqButton *b);
@@ -243,6 +244,8 @@ void mq_button_set_text (MqButton *b, const char *utf8);
 /* ARGB pixels (copied), or NULL; mono: drawn in the text colour */
 void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int height, int mono);
 void mq_button_set_color (MqButton *b, long text);   /* 0xRRGGBB, -1: Qt's */
+void mq_button_set_background (MqButton *b, long color);   /* of a button, the same way */
+void mq_button_set_font (MqButton *b, int pixels, int bold, int italic);   /* 0: Qt's size */
 /* a combo box's entries (text and icon count) and the one shown */
 void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int current);
 /* combo box: the user picked entry (called inside Qt's event processing) */

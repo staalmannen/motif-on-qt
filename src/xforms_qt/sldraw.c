@@ -34,6 +34,7 @@
 
 /* motif-on-qt: Qt's sliders, scroll bars and progress bars (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 #define IS_FLATORDOWN( t )  ( IS_FLATBOX( t ) || t == FL_DOWN_BOX )
@@ -231,7 +232,41 @@ fli_draw_slider( FL_OBJECT  * ob,
              && (    base == FL_VERT_SLIDER || base == FL_VERT_NICE_SLIDER
                   || base == FL_VERT_FILL_SLIDER || base == FL_VERT_PROGRESS_BAR ) )
         {
+            int bar = base == FL_VERT_FILL_SLIDER || base == FL_VERT_PROGRESS_BAR,
+                text =    ob->label && *ob->label
+                       && fl_is_inside_lalign( ob->align );
+            MqButton *b = xfq_btn( ob, text && ( ! bar || ! xfq_plain_label( ob )
+                                                 || ! fl_is_center_lalign( ob->align ) )
+                                       ? -1 : bar ? MQ_BUTTON_PROGRESS : MQ_BUTTON_SLIDER );
+
             fl_draw_box( FL_FLAT_BOX, x, y, w, h, col1, 0 );
+            if ( b && bar )
+            {
+                double f = sp->max != sp->min ?
+                           ( sp->val - sp->min ) / ( sp->max - sp->min ) : 0;
+
+                mq_button_set_progress( b, vert, 10000,
+                                        ( int ) ( FL_clamp( f, 0.0, 1.0 ) * 10000 ) );
+                if ( text )
+                    xfq_btn_label( ob, b );
+                else
+                    mq_button_set_text( b, "" );
+                xfq_btn_show( ob, b, 0, x, y, w, h );
+                return;
+            }
+            if ( b )
+            {
+                /* the handle's centre is XForms' knob's */
+                int hl = mq_button_slider_handle( b ),
+                    len = FL_max( ( vert ? h : w ) - hl, 1 ),
+                    pos = ( vert ? ysl + hsl / 2 - y : xsl + wsl / 2 - x ) - hl / 2;
+
+                pos = FL_clamp( pos, 0, len );
+                mq_button_set_slider( b, vert, len, vert ? len - pos : pos, 0 );
+                xfq_btn_show( ob, b, fli_int.pushobj == ob ? MQ_BUTTON_DOWN : 0,
+                              x, y, w, h );
+                return;
+            }
             if ( base == FL_VERT_FILL_SLIDER || base == FL_VERT_PROGRESS_BAR )
             {
                 double f = sp->max != sp->min ?

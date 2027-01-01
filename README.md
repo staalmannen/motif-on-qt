@@ -172,6 +172,13 @@ selected greyed) with Qt's scroll bars, and a click selects by XForms'
 own rules for hold, select, multi and deselectable browsers, with its
 callbacks, double-click callback and scroll callbacks.
 
+Its push buttons, check, round and light buttons, sliders, fill sliders and
+progress bars are Qt's too: a light button is a check box, or a radio
+button if it is one of a group. XForms still decides what a click or a drag
+does, so touch, in/out, menu and return buttons, shortcuts and callbacks
+work as before. Buttons with a symbol for a label, or with another object on
+top of them, are painted in Qt's style instead.
+
 XForms' form designer, fdesign, comes along (installed in motif-on-qt's
 libdir, and on PATH under `motif-on-qt-env`): builds that run
 `fdesign -convert x.fd` to generate their form code, such as mancala's,

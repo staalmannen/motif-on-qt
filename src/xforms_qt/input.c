@@ -2518,8 +2518,12 @@ fl_get_input_cursorpos( FL_OBJECT * obj,
     char *s = sp->str;
     int cnt = 0;
 
+    /* motif-on-qt: XForms also set sp->position to -1 here, which lost the
+       cursor's place (kept in it for the next FL_FOCUS) at every click on
+       a button */
+
     if ( ! obj->focus )
-        return sp->position = *x = -1;
+        return *x = -1;
 
     *y = 1;
     *x = 0;

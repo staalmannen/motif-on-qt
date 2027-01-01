@@ -34,6 +34,7 @@
 
 /* motif-on-qt: Qt's radio buttons (xfq.h) */
 #include "xfq.h"
+#include "xfq_btn.h"
 
 
 /***************************************
@@ -57,6 +58,10 @@ draw_round3dbutton( FL_OBJECT * ob )
     c1 = ob->belowmouse ? FL_ROUND3DBUTTON_MCOL : FL_ROUND3DBUTTON_TOPCOL;
 
     fl_draw_box(ob->boxtype, ob->x, ob->y, ob->w, ob->h, c1, ob->bw);
+
+    /* motif-on-qt: a Qt radio button, label and all */
+    if ( ob->type != FL_RETURN_BUTTON && xfq_mark( ob, MQ_BUTTON_RADIO ) )
+        return;
 
     rr = 0.3 * FL_min( ob->w, ob->h ) + 0.5;
     xx = ob->x + rr + 4.1;
