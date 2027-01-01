@@ -283,49 +283,33 @@ xvq_notify(l, what, row, data)
     xvq_schedule();
 }
 
-/* a server image's pixels, foreground black (1-bit) */
-static unsigned *
-xvq_icon(glyph, mask, w, h)
+/* a server image's pixels (malloc'ed), foreground black (1-bit) */
+Pkg_private unsigned *
+xvq_read_image(glyph, mask, pw, ph)
     Pixrect	   *glyph, *mask;
-    int		   *w, *h;
+    int		   *pw, *ph;
 {
-    Xvq_icon   *ic;
     Display    *dpy;
     XImage     *im, *mi = NULL;
-    int		x, y, depth;
+    int		x, y, w, h, depth;
+    unsigned   *pixels;
 
-    if (!glyph)
-	return NULL;
-    for (ic = xvq_icons; ic; ic = ic->next)
-	if (ic->glyph == glyph && ic->mask == mask) {
-	    *w = ic->w;
-	    *h = ic->h;
-	    return ic->argb;
-	}
     dpy = (Display *) xv_get(xv_get(xv_default_server, SERVER_NTH_SCREEN, 0), XV_DISPLAY);
     if (!dpy)
 	dpy = (Display *) xv_get(xv_default_server, XV_DISPLAY);
-    ic = (Xvq_icon *) calloc(1, sizeof *ic);
-    ic->glyph = glyph;
-    ic->mask = mask;
-    ic->w = (int) xv_get((Xv_opaque) glyph, XV_WIDTH);
-    ic->h = (int) xv_get((Xv_opaque) glyph, XV_HEIGHT);
+    *pw = w = (int) xv_get((Xv_opaque) glyph, XV_WIDTH);
+    *ph = h = (int) xv_get((Xv_opaque) glyph, XV_HEIGHT);
     depth = (int) xv_get((Xv_opaque) glyph, SERVER_IMAGE_DEPTH);
-    ic->next = xvq_icons;
-    xvq_icons = ic;
-    if (ic->w <= 0 || ic->h <= 0 || !dpy)
+    if (w <= 0 || h <= 0 || !dpy)
 	return NULL;
-    im = XGetImage(dpy, (Drawable) xv_get((Xv_opaque) glyph, XV_XID), 0, 0, ic->w, ic->h, AllPlanes, ZPixmap);
+    im = XGetImage(dpy, (Drawable) xv_get((Xv_opaque) glyph, XV_XID), 0, 0, w, h, AllPlanes, ZPixmap);
+    if (!im)
+	return NULL;
     if (mask)
-	mi = XGetImage(dpy, (Drawable) xv_get((Xv_opaque) mask, XV_XID), 0, 0, ic->w, ic->h, AllPlanes, ZPixmap);
-    if (!im) {
-	if (mi)
-	    XDestroyImage(mi);
-	return NULL;
-    }
-    ic->argb = (unsigned *) malloc(sizeof(unsigned) * ic->w * ic->h);
-    for (y = 0; y < ic->h; y++)
-	for (x = 0; x < ic->w; x++) {
+	mi = XGetImage(dpy, (Drawable) xv_get((Xv_opaque) mask, XV_XID), 0, 0, w, h, AllPlanes, ZPixmap);
+    pixels = (unsigned *) malloc(sizeof(unsigned) * w * h);
+    for (y = 0; y < h; y++)
+	for (x = 0; x < w; x++) {
 	    unsigned long px = XGetPixel(im, x, y);
 	    unsigned	  argb;
 
@@ -335,17 +319,40 @@ xvq_icon(glyph, mask, w, h)
 		argb = 0xff000000 | (unsigned) (px & 0xffffff);
 	    if (mi)
 		argb = XGetPixel(mi, x, y) ? (argb | 0xff000000) : 0;
-	    ic->argb[y * ic->w + x] = argb;
+	    pixels[y * w + x] = argb;
 	}
     XDestroyImage(im);
     if (mi)
 	XDestroyImage(mi);
+    return pixels;
+}
+
+/* the same, kept for the list view, which goes by the pointer */
+Pkg_private unsigned *
+xvq_icon(glyph, mask, w, h)
+    Pixrect	   *glyph, *mask;
+    int		   *w, *h;
+{
+    Xvq_icon   *ic;
+
+    if (!glyph)
+	return NULL;
+    for (ic = xvq_icons; ic && !(ic->glyph == glyph && ic->mask == mask); ic = ic->next)
+	;
+    if (!ic) {
+	ic = (Xvq_icon *) calloc(1, sizeof *ic);
+	ic->glyph = glyph;
+	ic->mask = mask;
+	ic->argb = xvq_read_image(glyph, mask, &ic->w, &ic->h);
+	ic->next = xvq_icons;
+	xvq_icons = ic;
+    }
     *w = ic->w;
     *h = ic->h;
     return ic->argb;
 }
 
-static char *
+Pkg_private char *
 xvq_utf8(s)
     unsigned char  *s;
 {

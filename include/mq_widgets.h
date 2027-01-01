@@ -197,6 +197,54 @@ int mq_tree_top (MqTree *t);
 typedef void (*MqTreeNotify) (MqTree *t, int what, int row, void *data);
 void mq_tree_set_notify (MqTree *t, MqTreeNotify notify, void *data);
 
+/*
+ * MqButton: a Qt push button, check box, radio button or combo box in an X
+ * window, for a toolkit's buttons and choices. Qt draws it and shows it
+ * pressed; the toolkit decides what a click does: mouse events go on to
+ * the X window around it as if the toolkit had drawn the button itself,
+ * and the checked state is only what mq_button_set_flags says. A combo box
+ * opens its own list and reports the entry picked; its other mouse buttons
+ * go to the X window. None takes the keyboard focus (MQ_BUTTON_FOCUS shows
+ * the toolkit's).
+ */
+typedef struct MqButton MqButton;
+enum {   /* kinds */
+  MQ_BUTTON_PUSH,
+  MQ_BUTTON_CHOICE,     /* a push button that stays down while checked */
+  MQ_BUTTON_CHECK,
+  MQ_BUTTON_RADIO,
+  MQ_BUTTON_COMBO
+};
+enum {   /* mq_button_set_flags */
+  MQ_BUTTON_DOWN = 1 << 0,
+  MQ_BUTTON_CHECKED = 1 << 1,
+  MQ_BUTTON_DISABLED = 1 << 2,
+  MQ_BUTTON_DEFAULT = 1 << 3,
+  MQ_BUTTON_FLAT = 1 << 4,       /* no frame until pressed (a pinned menu's) */
+  MQ_BUTTON_MENU = 1 << 5,       /* a menu arrow */
+  MQ_BUTTON_FOCUS = 1 << 6,      /* the toolkit's keyboard focus is here */
+  MQ_BUTTON_BOLD = 1 << 7,
+  MQ_BUTTON_NO_LABEL = 1 << 8    /* combo box: the arrow only */
+};
+MqButton *mq_button_new (Display *dpy, Window parent, int kind);
+void mq_button_destroy (MqButton *b);
+Window mq_button_parent (MqButton *b);
+int mq_button_kind (MqButton *b);
+void mq_button_set_geometry (MqButton *b, int x, int y, int width, int height);
+void mq_button_set_visible (MqButton *b, int visible);
+void mq_button_set_name (MqButton *b, const char *name);   /* its Qt object name (scripts) */
+void mq_button_set_flags (MqButton *b, int flags);
+int mq_button_flags (MqButton *b);
+void mq_button_set_text (MqButton *b, const char *utf8);
+/* ARGB pixels (copied), or NULL; mono: drawn in the text colour */
+void mq_button_set_image (MqButton *b, const unsigned int *argb, int width, int height, int mono);
+void mq_button_set_color (MqButton *b, long text);   /* 0xRRGGBB, -1: Qt's */
+/* a combo box's entries (text and icon count) and the one shown */
+void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int current);
+/* combo box: the user picked entry (called inside Qt's event processing) */
+typedef void (*MqButtonNotify) (MqButton *b, int entry, void *data);
+void mq_button_set_notify (MqButton *b, MqButtonNotify notify, void *data);
+
 #ifdef __cplusplus
 }
 #endif

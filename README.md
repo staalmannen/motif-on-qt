@@ -187,12 +187,21 @@ toolkit, is built from its own sources (`src/xview/`) and draws through our
 Xlib: `libxview`, `libolgx` and the pixrect headers, linked with
 `-lxview -lolgx`. The OPEN LOOK glyph and cursor fonts, which are pictures
 rather than text, are read from XView's BDF files and drawn as the X server
-drew them. Its controls are drawn with Qt's style: buttons, menu
-buttons, choices, check boxes, numeric fields' arrows, sliders, gauges and
+drew them. Its other controls are drawn with Qt's style: numeric fields' arrows, sliders, gauges and
 scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
 before), in Qt's window colour, and text field scroll buttons,
 drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
 whole-file copies in `src/xview_qt/`; no OPEN LOOK drawing is left.
+Panel buttons and choices are Qt widgets: `PANEL_BUTTON` and the
+abbreviated menu button are push buttons, `PANEL_CHOICE` and `PANEL_TOGGLE`
+push buttons that stay down, or radio buttons and check boxes with
+`PANEL_MARKED` feedback (`PANEL_CHECK_BOX`), choice stacks combo boxes. Qt
+shows the press; XView still gets every mouse event and decides what it
+does, so previews, dragging across choices, menus, default entries and
+notify procs are its own. A combo box opens its own list on the left button
+and XView's menu on the right. In XView's full keyboard mode Qt's focus
+frame replaces the OPEN LOOK location cursor. A split panel's second view
+is still drawn by XView.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
 XView keeps the value, keyboard focus and notify procs (Return and Tab
 still go to it), and a `PANEL_ALL` notify proc can still refuse a character.
@@ -200,8 +209,8 @@ Scrolling lists (`PANEL_LIST`) are Qt list views with Qt's scroll bar,
 showing each row's text and glyph, inactive rows greyed: XView keeps the
 rows and the selection, and a click is replayed to the list at that row,
 so exclusive and non-exclusive lists, double-clicks, the notify proc and
-the list's menu are XView's own. While a row is edited in place, XView
-draws the list.
+the list's menu are XView's own. A row edited in place gets a Qt line edit
+over it.
 Menus (`menu_show`: menu buttons, the window and text pane menus,
 pullrights) are real Qt menus: titles, items with their images, greyed
 inactive items, the default item in bold (and under the pointer for a

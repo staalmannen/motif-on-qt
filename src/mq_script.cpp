@@ -32,6 +32,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QAbstractButton>
+#include <QComboBox>
 #include <QInputDialog>
 #include <QColorDialog>
 #include <QFontDialog>
@@ -195,8 +196,15 @@ static void run_step (QStringList &steps)
       if (!handled) send_keys (t, seq);
     } else if (cmd == "click" && a.value (1) == "row" && a.size () > 2) {
       /* "click <list> row <n> [double]": the middle of row n (from 0) of a
-       * Qt list view (toolkits' list boxes, include/mq_widgets.h) */
+       * Qt list view, or entry n of a combo box (toolkits' list boxes, include/mq_widgets.h) */
       QWidget *named = find_widget (a.value (0));
+      if (auto *cb = qobject_cast<QComboBox *> (named)) {   /* picks the entry */
+        int n = a[2].toInt ();
+        if (n < 0 || n >= cb->count ()) { fprintf (stderr, "script: no row for: %s\n", qPrintable (step)); continue; }
+        cb->setCurrentIndex (n);
+        emit cb->activated (n);
+        continue;
+      }
       auto *v = qobject_cast<QAbstractItemView *> (named);
       if (!v && named) v = named->findChild<QAbstractItemView *> ();   /* the list inside a toolkit widget */
       QModelIndex i = v ? v->model ()->index (a[2].toInt (), 0) : QModelIndex ();

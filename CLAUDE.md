@@ -53,7 +53,11 @@ quit"` (see docs/testing.md).
   replacements (`src/xview_qt/X.c` for `src/xview/lib/X.c`, changes marked
   "motif-on-qt:") drawing its controls with Qt's style (libolgx/xvq.h);
   `libxview/panel/p_txt.c` text items as Qt line edits, `p_list.c`
-  scrolling lists as Qt list views (rows edited in place under a Qt line edit, no XView row drawing left); `libxview/menu/om_public.c` menus (`om_render.c` trimmed to item sizes)
+  scrolling lists as Qt list views (rows edited in place under a Qt line edit, no XView row drawing left); `p_btn.c`/`p_ambtn.c`/`p_choice.c`
+  buttons and choices as Qt push buttons, check boxes, radio buttons and combo
+  boxes (xvq_btn.c, ours; mouse events go on to XView, which decides; XView
+  draws only a split panel's other views);
+  `libxview/menu/om_public.c` menus (`om_render.c` trimmed to item sizes)
   (menu_show) as Qt menus, the choice put back through menu_done;
   `libxview/textsw/txt_qt.c` (ours, called from copies of txt_disp.c and
   txt_once.c) text subwindows as Qt plain text edits;
@@ -63,7 +67,7 @@ quit"` (see docs/testing.md).
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
   FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
-  plain text edit, list or tree view inside an X window, reporting back as
+  plain text edit, list or tree view, button, check box or combo box inside an X window, reporting back as
   ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 
