@@ -187,7 +187,7 @@ toolkit, is built from its own sources (`src/xview/`) and draws through our
 Xlib: `libxview`, `libolgx` and the pixrect headers, linked with
 `-lxview -lolgx`. The OPEN LOOK glyph and cursor fonts, which are pictures
 rather than text, are read from XView's BDF files and drawn as the X server
-drew them. Its other controls are drawn with Qt's style: numeric fields' arrows, sliders, gauges and
+drew them. Its other controls are drawn with Qt's style: gauges and
 scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
 before), in Qt's window colour, and text field scroll buttons,
 drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
@@ -200,8 +200,13 @@ shows the press; XView still gets every mouse event and decides what it
 does, so previews, dragging across choices, menus, default entries and
 notify procs are its own. A combo box opens its own list on the left button
 and XView's menu on the right. In XView's full keyboard mode Qt's focus
-frame replaces the OPEN LOOK location cursor. A split panel's second view
-is still drawn by XView.
+frame replaces the OPEN LOOK location cursor.
+Sliders (`PANEL_SLIDER`) are Qt sliders with Qt's tick marks, their end
+boxes push buttons, and a numeric field's up and down arrows Qt tool
+buttons. XView tracks the mouse here too: a click beside the handle moves
+it by one, held arrows repeat, and limits grey them. A split panel has all
+these in each of its views; text items and scrolling lists are only in the
+first one.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:
 XView keeps the value, keyboard focus and notify procs (Return and Tab
 still go to it), and a `PANEL_ALL` notify proc can still refuse a character.

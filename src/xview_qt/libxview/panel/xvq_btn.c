@@ -31,12 +31,12 @@ static Xvq_btn *xvq_btns;
 static int xvq_timer_set;
 
 static Xvq_btn *
-find (Item_info *ip, int idx)
+find (MqButton *b)
 {
     Xvq_btn *d;
 
     for (d = xvq_btns; d; d = d->next)
-	if (d->ip == ip && d->idx == idx)
+	if (d->b == b)
 	    return d;
     return NULL;
 }
@@ -88,60 +88,61 @@ xvq_btn_forget (Item_info *ip, int from)
 }
 
 MqButton *
-xvq_btn (Item_info *ip, int idx, int kind)
+xvq_btn (Item_info *ip, int idx, int kind, Xv_Window pw)
 {
-    Panel_info *panel = ip->panel;
-    Xvq_btn *d = find (ip, idx);
+    Window win = pw ? (Window) xv_get (pw, XV_XID) : None;
+    Xvq_btn **p = &xvq_btns, *d;
     MqButton *b;
-    Window win;
+    int focus = FALSE;
 
-    if (!panel || !panel->paint_window || !panel->paint_window->pw)
-	return NULL;
-    win = (Window) xv_get (panel->paint_window->pw, XV_XID);
     if (!win)
 	return NULL;
-    if (d && mq_button_parent (d->b) == win && mq_button_kind (d->b) == kind)
-	return d->b;
-    b = mq_button_new ((Display *) XV_DISPLAY_FROM_WINDOW (panel->paint_window->pw), win, kind);
+    while ((d = *p)) {
+	Window parent = mq_button_parent (d->b);
+
+	if (d->ip == ip && d->idx == idx) {
+	    focus = d->focus;
+	    if (parent == win && mq_button_kind (d->b) == kind)
+		return d->b;
+	    if (parent == win)
+		parent = None;	/* another kind now */
+	}
+	if (parent == None) {	/* or its view has been taken away */
+	    *p = d->next;
+	    mq_button_destroy (d->b);
+	    free (d);
+	} else
+	    p = &d->next;
+    }
+    b = mq_button_new ((Display *) XV_DISPLAY_FROM_WINDOW (pw), win, kind);
     if (!b)
 	return NULL;
-    if (d)
-	mq_button_destroy (d->b);	/* another window or kind */
-    else {
-	d = (Xvq_btn *) calloc (1, sizeof *d);
-	d->ip = ip;
-	d->idx = idx;
-	d->next = xvq_btns;
-	xvq_btns = d;
-    }
+    d = (Xvq_btn *) calloc (1, sizeof *d);
+    d->ip = ip;
+    d->idx = idx;
     d->b = b;
+    d->focus = focus;
     d->picked = -1;
-    d->proc = NULL;
+    d->next = xvq_btns;
+    xvq_btns = d;
     return b;
 }
 
 void
 xvq_btn_picked (MqButton *b, void (*proc) ())
 {
-    Xvq_btn *d;
+    Xvq_btn *d = find (b);
 
-    for (d = xvq_btns; d; d = d->next)
-	if (d->b == b) {
-	    d->proc = proc;
-	    mq_button_set_notify (b, notify, d);
-	}
-}
-
-int
-xvq_btn_only (Item_info *ip)
-{
-    return ip->panel->paint_window && !ip->panel->paint_window->next;
+    if (d) {
+	d->proc = proc;
+	mq_button_set_notify (b, notify, d);
+    }
 }
 
 void
-xvq_btn_show (Item_info *ip, int idx, MqButton *b, Rect *rect, Panel_image *label, int color_index, int flags)
+xvq_btn_show (Item_info *ip, MqButton *b, Rect *rect, Panel_image *label, int color_index, int flags)
 {
-    Xvq_btn *d = find (ip, idx);
+    Xvq_btn *d = find (b);
 
     if (label && label->im_type == PIT_SVRIM) {
 	Pixrect *im = (Pixrect *) image_svrim (label);

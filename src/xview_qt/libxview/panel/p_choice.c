@@ -153,7 +153,7 @@ static Panel_ops ops = {
 };
 
 static struct pr_size image_size();
-static int	xvq_choice();		/* motif-on-qt */
+static void	xvq_choice();		/* motif-on-qt */
 static void	xvq_choice_picked();
 
 typedef struct {		/* data for a choice item */
@@ -940,7 +940,6 @@ choice_accept_menu(item_public, event)
 {
     Choice_info	   *dp = CHOICE_PRIVATE(item_public);
     int             i;
-    Xv_Drawable_info *info;
     Item_info      *ip = ITEM_PRIVATE(item_public);
     Menu_item       menu_item;
     Xv_Window       paint_window = event_window(event);
@@ -953,14 +952,6 @@ choice_accept_menu(item_public, event)
     if (ip->menu == NULL || paint_window == (Xv_Window)NULL)
 	return;
 
-    /* Invert the abbreviated menu button */
-    DRAWABLE_INFO_MACRO(paint_window, info);
-    olgx_draw_abbrev_button(ip->value_ginfo, xv_xid(info),
-	dp->choice_rects[0].r_left,
-	dp->choice_rects[0].r_top +
-	    (dp->choice_rects[0].r_height -
-	    Abbrev_MenuButton_Height(ip->value_ginfo)) / 2,
-	OLGX_INVOKED);
     dp->status.display_updated = FALSE;
 
     /* Select the current choice; deselect all others */
@@ -1366,20 +1357,7 @@ static void
 choice_menu_busy_proc(menu)
     Menu	    menu;
 {
-    Choice_info    *dp = (Choice_info *) xv_get(menu, XV_KEY_DATA, (Attr_attribute)DATA_HANDLE);
-    Xv_Drawable_info *info;
-    Item_info	   *ip = ITEM_FROM_CHOICE(dp);
-    Xv_Window	    pw;
-
-    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	olgx_draw_abbrev_button(ip->value_ginfo, xv_xid(info),
-	    dp->choice_rects[0].r_left,
-	    dp->choice_rects[0].r_top +
-		(dp->choice_rects[0].r_height -
-		Abbrev_MenuButton_Height(ip->value_ginfo)) / 2,
-	    OLGX_BUSY);
-    PANEL_END_EACH_PAINT_WINDOW
+    /* motif-on-qt: Qt's combo box looks the same with XView's menu open */
 }
 
 
@@ -1392,9 +1370,7 @@ choice_menu_done_proc(menu, result)
     void            (*orig_done_proc) ();	/* original menu-done
 						 * procedure */
     Choice_info    *dp = (Choice_info *) xv_get(menu, XV_KEY_DATA, (Attr_attribute)DATA_HANDLE);
-    Xv_Drawable_info *info;
     Item_info	   *ip = ITEM_FROM_CHOICE(dp);
-    Xv_Window	    pw;
 
     /* Update the default, if necessary */
     old_default_choice = choice_number(dp->default_value, dp->last);
@@ -1402,22 +1378,6 @@ choice_menu_done_proc(menu, result)
     if (new_default_choice != old_default_choice) {
 	REMOVE_CHOICE(dp->default_value, old_default_choice);
 	ADD_CHOICE(dp->default_value, new_default_choice);
-    }
-    if ((dp->display_level == PANEL_NONE ||
-	 dp->display_level == PANEL_CURRENT) && !dp->status.display_updated) {
-	/* choice_do_menu_item not called: unhighlight the abbreviated
-	 * menu button.
-	 */
-	PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    olgx_draw_abbrev_button(ip->value_ginfo, xv_xid(info),
-		dp->choice_rects[0].r_left,
-		dp->choice_rects[0].r_top +
-		    (dp->choice_rects[0].r_height -
-		    Abbrev_MenuButton_Height(ip->value_ginfo)) / 2,
-		ip->panel->status.three_d ? OLGX_NORMAL :
-		OLGX_ERASE | OLGX_NORMAL);
-	PANEL_END_EACH_PAINT_WINDOW
     }
 
     /* Restore original menu done proc. */
@@ -1596,23 +1556,9 @@ find_choice(ip, event)
 	if (event_id(event) != MS_LEFT && event_id(event) != LOC_DRAG)
 	    return dp->focus_choice;
 	for (i = 0; i <= dp->last; i++)
-	    if (rect_includespoint(&dp->choice_rects[i], x, y)) {
-		/* motif-on-qt: Qt's check box takes clicks on its label too */
-		if (!xvq_btn_only(ip) && !dp->choose_one && dp->feedback == PANEL_MARKED) {
-		    /* Check box: cursor must be over check box */
-		    rect.r_left = dp->choice_rects[i].r_left;
-		    rect.r_top = dp->choice_rects[i].r_top +
-			(dp->choice_rects[i].r_height -
-			CheckBox_Height(ip->value_ginfo))/2;
-		    rect.r_width = CheckBox_Width(ip->value_ginfo);
-		    rect.r_height = CheckBox_Height(ip->value_ginfo);
-		    if (rect_includespoint(&rect, x, y))
-			return (i);
-		    else
-			return (NULL_CHOICE);
-		} else
-		    return (i);
-	    }
+	    /* motif-on-qt: Qt's check box takes clicks on its label too */
+	    if (rect_includespoint(&dp->choice_rects[i], x, y))
+		return (i);
 
 	return (NULL_CHOICE);
 
@@ -2046,11 +1992,11 @@ move_specified(ip, avlist)
 
 
 /*
- * motif-on-qt: a choice as Qt widgets: one button, check box or radio
- * button a choice, or a combo box for a choice stack (number 0). TRUE: it
- * shows choice n as on says, and there is nothing left to draw.
+ * motif-on-qt: a choice as Qt widgets in each view: one button, check box
+ * or radio button a choice, or a combo box for a choice stack (number 0).
+ * Shows choice n as on says.
  */
-static int
+static void
 xvq_choice(ip, n, on)
     Item_info	   *ip;
     int		    n;
@@ -2058,48 +2004,53 @@ xvq_choice(ip, n, on)
 {
     Choice_info	   *dp = CHOICE_FROM_ITEM(ip);
     MqButton	   *b;
-    Rect	    rect;
+    MqListItem	   *items;
+    Panel_image	   *image;
+    Xv_Window	    pw;
     int		    i;
 
     if (dp->display_level == PANEL_ALL) {
 	if (n == NULL_CHOICE || n > dp->last)
-	    return TRUE;
-	b = xvq_btn(ip, n, dp->feedback != PANEL_MARKED ? MQ_BUTTON_CHOICE :
-	    dp->choose_one ? MQ_BUTTON_RADIO : MQ_BUTTON_CHECK);
-	if (!b)
-	    return FALSE;
-	xvq_btn_show(ip, n, b, &dp->choice_rects[n], &dp->choices[n],
-	    dp->choices[n].color >= 0 ? dp->choices[n].color : ip->color_index,
-	    (on ? MQ_BUTTON_CHECKED : 0) |
-	    (dp->choices[n].im_type == PIT_STRING && image_bold(&dp->choices[n]) ? MQ_BUTTON_BOLD : 0));
-    } else {
-	MqListItem *items;
-
-	b = xvq_btn(ip, 0, MQ_BUTTON_COMBO);
-	if (!b)
-	    return FALSE;
-	if (n == NULL_CHOICE || n > dp->last)
-	    n = choice_number(dp->value, dp->last);
-	items = (MqListItem *) calloc(dp->last + 2, sizeof *items);
-	for (i = 0; i <= dp->last; i++)
-	    if (dp->choices[i].im_type == PIT_STRING)
-		items[i].text = xvq_utf8((unsigned char *) (image_string(&dp->choices[i]) ?
-		    image_string(&dp->choices[i]) : ""));
-	    else
-		items[i].icon = xvq_icon((Pixrect *) image_svrim(&dp->choices[i]), NULL,
-		    &items[i].icon_width, &items[i].icon_height);
-	mq_button_set_items(b, items, dp->last + 1, n);
-	for (i = 0; i <= dp->last; i++)
-	    free((char *) items[i].text);
-	free(items);
-	xvq_btn_picked(b, xvq_choice_picked);
-	if (ip->label.im_type == PIT_STRING && image_string(&ip->label))
-	    mq_button_set_name(b, image_string(&ip->label));
-	rect = ip->value_rect;
-	xvq_btn_show(ip, 0, b, &rect, (Panel_image *) NULL, ip->color_index,
-	    dp->display_level == PANEL_NONE ? MQ_BUTTON_NO_LABEL : 0);
+	    return;
+	image = &dp->choices[n];
+	PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
+	    b = xvq_btn(ip, n, dp->feedback != PANEL_MARKED ? MQ_BUTTON_CHOICE :
+		dp->choose_one ? MQ_BUTTON_RADIO : MQ_BUTTON_CHECK, pw);
+	    if (b)
+		xvq_btn_show(ip, b, &dp->choice_rects[n], image,
+		    image->color >= 0 ? image->color : ip->color_index,
+		    (on ? MQ_BUTTON_CHECKED : 0) |
+		    (image->im_type == PIT_STRING && image_bold(image) ? MQ_BUTTON_BOLD : 0));
+	PANEL_END_EACH_PAINT_WINDOW
+	return;
     }
-    return xvq_btn_only(ip);
+
+    if (n == NULL_CHOICE || n > dp->last)
+	n = choice_number(dp->value, dp->last);
+    items = (MqListItem *) calloc(dp->last + 2, sizeof *items);
+    for (i = 0; i <= dp->last; i++) {
+	image = &dp->choices[i];
+	if (image->im_type == PIT_STRING)
+	    items[i].text = xvq_utf8((unsigned char *) (image_string(image) ?
+		image_string(image) : ""));
+	else
+	    items[i].icon = xvq_icon((Pixrect *) image_svrim(image), NULL,
+		&items[i].icon_width, &items[i].icon_height);
+    }
+    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
+	if ((b = xvq_btn(ip, 0, MQ_BUTTON_COMBO, pw))) {
+	    mq_button_set_items(b, items, dp->last + 1, n);
+	    xvq_btn_picked(b, xvq_choice_picked);
+	    if (ip->label.im_type == PIT_STRING && image_string(&ip->label))
+		mq_button_set_name(b, image_string(&ip->label));
+	    xvq_btn_show(ip, b, &ip->value_rect, (Panel_image *) NULL,
+		ip->color_index,
+		dp->display_level == PANEL_NONE ? MQ_BUTTON_NO_LABEL : 0);
+	}
+    PANEL_END_EACH_PAINT_WINDOW
+    for (i = 0; i <= dp->last; i++)
+	free((char *) items[i].text);
+    free(items);
 }
 
 /* the user picked entry n in the combo box: as picked from XView's menu */
@@ -2137,177 +2088,7 @@ paint_choice(panel, ip, dp, which_choice, selected)
     register int    which_choice;
     int             selected;
 {
-    int		    color_index;
-    Display        *display;
-    Panel_image    *image;
-    Xv_Drawable_info *info;
-    Xv_opaque	    label;
-    int             left;
-    Pixlabel	    pixlabel;
-    Xv_Window       pw;
-    Rect           *rect;
-    int		    save_black;
-    int		    state;
-    int             top;
-    Drawable        xid;
-
-
-    if (xvq_choice(ip, which_choice, selected))	/* motif-on-qt */
-	return;
-
-    if (selected) {
-	if (dp->feedback == PANEL_MARKED)
-	    state = OLGX_CHECKED;
-	else
-	    state = OLGX_INVOKED;
-    } else if (panel->status.three_d)
-	state = OLGX_NORMAL;
-    else
-	state = OLGX_NORMAL | OLGX_ERASE;
-    if (inactive(ip))
-	state |= OLGX_INACTIVE;
-
-    if (dp->choices[which_choice].color >= 0)
-	color_index = dp->choices[which_choice].color;
-    else
-	color_index = ip->color_index;
-    if (color_index >= 0)
-	save_black = olgx_get_single_color(ip->value_ginfo, OLGX_BLACK);
-
-    rect = &dp->choice_rects[which_choice];
-    left = rect->r_left;
-
-    if (dp->feedback == PANEL_MARKED) {
-	top = rect->r_top + (rect->r_height - CheckBox_Height(ip->value_ginfo))
-	/ 2;
-	PANEL_EACH_PAINT_WINDOW(panel, pw)
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    if (color_index >= 0) {
-		olgx_set_single_color(ip->value_ginfo, OLGX_BLACK,
-				      (unsigned int)xv_get(xv_cms(info), CMS_PIXEL,
-				      color_index), OLGX_SPECIAL);
-	    }
-	    olgx_draw_check_box(ip->value_ginfo, xv_xid(info), left, top,
-				state);
-	PANEL_END_EACH_PAINT_WINDOW
-	left += CheckBox_Width(ip->value_ginfo) + CHECKBOX_XOFFSET;
-    }
-
-    /* draw the choice image */
-    image = &dp->choices[which_choice];
-
-    if (dp->display_level == PANEL_NONE ||
-	dp->display_level == PANEL_CURRENT) {
-	/* Draw the abbreviated button stack */
-	PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	    DRAWABLE_INFO_MACRO(pw, info);
-	    olgx_draw_abbrev_button(ip->value_ginfo, xv_xid(info),
-		left, rect->r_top + (rect->r_height -
-		Abbrev_MenuButton_Height(ip->value_ginfo)) / 2, state);
-	PANEL_END_EACH_PAINT_WINDOW
-    }
-	
-    switch (image->im_type) {
-      case PIT_STRING:
-#ifdef OW_I18N
-	state |= OLGX_LABEL_IS_WCS;
-	label = (Xv_opaque) image_string_wc(image);
-#else
-	label = (Xv_opaque) image_string(image);
-#endif /* OW_I18N */
-	if (dp->feedback == PANEL_MARKED ||
-	    dp->display_level == PANEL_CURRENT) {
-	    int		chrht, chrwth;
-	    top = rect->r_top + panel_fonthome(image_font(image));
-	    chrht = (int)xv_get(image_font(image), FONT_DEFAULT_CHAR_HEIGHT);
-#ifdef OW_I18N
-	    chrwth = (int)xv_get(image_font(image), FONT_COLUMN_WIDTH);
-#else
-	    chrwth = (int)xv_get(image_font(image), FONT_DEFAULT_CHAR_WIDTH);
-#endif /* OW_I18N */
-	    top += (rect->r_height - chrht) / 2;
-	    left += chrwth;
-	    if (dp->display_level == PANEL_CURRENT)
-		/* Paint text to the right of the abbreviated button stack
-		 * image.
-		 */
-		left += Abbrev_MenuButton_Width(ip->value_ginfo) +
-		    ABSTK_X_GAP;
-	    PANEL_EACH_PAINT_WINDOW(panel, pw)
-		DRAWABLE_INFO_MACRO(pw, info);
-#ifdef OW_I18N
-		panel_paint_text(pw, ip->value_fontset_id, color_index,
-				 left, top, image_string_wc(image));
-#else
-		panel_paint_text(pw, ip->value_font_xid, color_index,
-				 left, top, image_string(image));
-#endif /* OW_I18N */
-	    PANEL_END_EACH_PAINT_WINDOW
-	}
-	break;
-
-      case PIT_SVRIM:
-	state |= OLGX_LABEL_IS_PIXMAP;
-	pixlabel.pixmap = (XID) xv_get(image_svrim(image), XV_XID);
-	pixlabel.width = ((Pixrect *)image_svrim(image))->pr_width;
-	pixlabel.height = ((Pixrect *)image_svrim(image))->pr_height;
-	label = (Xv_opaque) &pixlabel;
-	if (dp->feedback == PANEL_MARKED ||
-	    dp->display_level == PANEL_CURRENT) {
-	    left += OLGX_CHOICE_MARGIN/2;
-	    top = rect->r_top;
-	    if (dp->display_level == PANEL_CURRENT) {
-		left += Abbrev_MenuButton_Width(ip->value_ginfo) +
-		    ABSTK_X_GAP;
-		top += (rect->r_height -
-		    ((Pixrect *)image_svrim(image))->pr_height)/2;
-	    } else
-		top += OLGX_CHOICE_MARGIN/2;
-	    PANEL_EACH_PAINT_WINDOW(panel, pw)
-		panel_paint_svrim(pw, (Pixrect *) image_svrim(image), left, top,
-				  color_index, (Pixrect *)NULL);
-	    PANEL_END_EACH_PAINT_WINDOW
-	}
-	break;
-    }
-
-    PANEL_EACH_PAINT_WINDOW(panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	if (color_index >= 0) {
-	    olgx_set_single_color(ip->value_ginfo, OLGX_BLACK,
-				  (unsigned int)xv_get(xv_cms(info), CMS_PIXEL,
-				  color_index), OLGX_SPECIAL);
-	}
-	if (dp->display_level != PANEL_NONE &&
-	    dp->display_level != PANEL_CURRENT &&
-	    dp->feedback != PANEL_MARKED) {
-	    olgx_draw_choice_item(ip->value_ginfo, xv_xid(info),
-		rect->r_left, rect->r_top, rect->r_width, rect->r_height,
-		label, state);
-	}
-
-	if ((dp->feedback == PANEL_MARKED ||
-	     dp->display_level == PANEL_NONE ||
-	     dp->display_level == PANEL_CURRENT)
-	    && inactive(ip)) {
-	    Xv_Screen      screen;
-	    GC             *gc_list;
-
-	    screen = xv_screen(info);
-	    gc_list = (GC *)xv_get(screen, SCREEN_OLGC_LIST, pw);
-	    display = xv_display(info);
-	    xid = xv_xid(info);
-	    screen_adjust_gc_color(pw, SCREEN_INACTIVE_GC);
-	    XFillRectangle(display, xid,
-			   gc_list[SCREEN_INACTIVE_GC],
-			   rect->r_left, rect->r_top,
-			   rect->r_width, rect->r_height);
-	}
-    PANEL_END_EACH_PAINT_WINDOW
-
-    if (color_index >= 0)
-	olgx_set_single_color(ip->value_ginfo, OLGX_BLACK, save_black,
-			      OLGX_SPECIAL);
+    xvq_choice(ip, which_choice, selected);	/* motif-on-qt */
 }
 
 
@@ -2480,134 +2261,11 @@ update_display(ip, which_choice, on, preview)
     int		    preview;
 {
     register Choice_info *dp = CHOICE_FROM_ITEM(ip);
-    Xv_Drawable_info *info;
-    Xv_Window       pw;
-    Rect            rect;
-    int		    save_black;
-    int		    state;
-    int		    color_index;
 
     /* motif-on-qt: the Qt widget shows it */
-    if (xvq_choice(ip, which_choice, on)) {
-	if (dp->display_level != PANEL_ALL)
-	    dp->status.display_updated = which_choice != NULL_CHOICE;
-	return;
-    }
-    if (dp->display_level == PANEL_NONE ||
-	dp->display_level == PANEL_CURRENT) {
-	if (which_choice == NULL_CHOICE) {
-	    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-		DRAWABLE_INFO_MACRO(pw, info);
-		olgx_draw_abbrev_button(ip->value_ginfo, xv_xid(info),
-		    dp->choice_rects[0].r_left,
-		    dp->choice_rects[0].r_top +
-			(dp->choice_rects[0].r_height -
-			Abbrev_MenuButton_Height(ip->value_ginfo)) / 2,
-		    preview ? OLGX_INVOKED :
-			ip->panel->status.three_d ? OLGX_NORMAL :
-			    OLGX_ERASE | OLGX_NORMAL);
-	    PANEL_END_EACH_PAINT_WINDOW
-	    return;
-	}
-	rect = ip->value_rect;
-	rect.r_left += Abbrev_MenuButton_Width(ip->value_ginfo) + ABSTK_X_GAP;
-	rect.r_width -= Abbrev_MenuButton_Width(ip->value_ginfo) + ABSTK_X_GAP;
-	panel_clear_rect(ip->panel, rect);
-	paint_choice(ip->panel, ip, dp, which_choice, preview);
-	dp->status.display_updated = TRUE;
-	return;
-    }
-
-    if (dp->display_level == PANEL_NONE || which_choice == NULL_CHOICE)
-	return;
-
-    if (dp->choices[which_choice].color >= 0)
-         color_index = dp->choices[which_choice].color;
-    else
-         color_index = ip->color_index;
-
-
-    if (on) {
-	/* turn the choice on */
-
-	switch (dp->feedback) {
-	  case PANEL_INVERTED:
-	    paint_choice(ip->panel, ip, dp, which_choice, TRUE);
-	    break;
-
-	  case PANEL_MARKED:
-	    state = OLGX_CHECKED;
-	    if (preview)
-		state |= OLGX_INVOKED;
-	    if (inactive(ip))
-		state |= OLGX_INACTIVE;
-	    if (color_index >= 0)
-		save_black = olgx_get_single_color(ip->value_ginfo,
-						   OLGX_BLACK);
-	    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-		DRAWABLE_INFO_MACRO(pw, info);
-		if (color_index >= 0) {
-		    olgx_set_single_color(ip->value_ginfo, OLGX_BLACK,
-					  (unsigned int)xv_get(xv_cms(info), CMS_PIXEL,
-					  color_index), OLGX_SPECIAL);
-		}
-		olgx_draw_check_box(ip->value_ginfo, xv_xid(info),
-		    dp->choice_rects[which_choice].r_left,
-		    dp->choice_rects[which_choice].r_top +
-			(dp->choice_rects[which_choice].r_height -
-			CheckBox_Height(ip->value_ginfo))/2,
-		    state);
-	    PANEL_END_EACH_PAINT_WINDOW
-	    if (color_index >= 0)
-		olgx_set_single_color(ip->value_ginfo, OLGX_BLACK, save_black,
-				      OLGX_SPECIAL);
-	    break;
-
-	  case PANEL_NONE:
-	    break;
-	}
-    } else {
-	/* turn the choice off */
-
-	/* un-mark/invert old */
-	switch (dp->feedback) {
-	  case PANEL_INVERTED:
-	    paint_choice(ip->panel, ip, dp, which_choice, FALSE);
-	    break;
-
-	  case PANEL_MARKED:
-	    if (preview)
-		state = OLGX_INVOKED;
-	    else
-		state = OLGX_NORMAL;
-	    if (inactive(ip))
-		state |= OLGX_INACTIVE;
-	    if (color_index >= 0)
-		save_black = olgx_get_single_color(ip->value_ginfo,
-						   OLGX_BLACK);
-	    PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-		DRAWABLE_INFO_MACRO(pw, info);
-		if (color_index >= 0) {
-		    olgx_set_single_color(ip->value_ginfo, OLGX_BLACK,
-					  (unsigned int)xv_get(xv_cms(info), CMS_PIXEL,
-					  color_index), OLGX_SPECIAL);
-		}
-		olgx_draw_check_box(ip->value_ginfo, xv_xid(info),
-		    dp->choice_rects[which_choice].r_left,
-		    dp->choice_rects[which_choice].r_top +
-			(dp->choice_rects[which_choice].r_height -
-			CheckBox_Height(ip->value_ginfo))/2,
-		    state);
-	    PANEL_END_EACH_PAINT_WINDOW
-	    if (color_index >= 0)
-		olgx_set_single_color(ip->value_ginfo, OLGX_BLACK, save_black,
-				      OLGX_SPECIAL);
-	    break;
-
-	  case PANEL_NONE:
-	    break;
-	}
-    }
+    xvq_choice(ip, which_choice, on);
+    if (dp->display_level != PANEL_ALL)
+	dp->status.display_updated = which_choice != NULL_CHOICE;
 }
 
 

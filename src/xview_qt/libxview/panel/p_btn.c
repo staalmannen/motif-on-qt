@@ -645,90 +645,22 @@ panel_paint_button_image(ip, image, inactive_button, menu, height)
     Xv_opaque       menu;	/* NULL => no menu attached to button */
     int		    height;	/* 0 => use height of image */
 {
-    int             default_button;
-    Graphics_info  *ginfo;
-    Xv_Drawable_info *info;
-    Xv_opaque	    label;
     Panel_info     *panel = ip->panel;
-    Pixlabel	    pixlabel;
+    int		    flags;
+    MqButton	   *b;
     Xv_Window       pw;
-    int		    save_black;
-    int		    state;
 
-    default_button = ITEM_PUBLIC(ip) == panel->default_item;
-    {	/* motif-on-qt: a Qt push button; XView draws only the other views
-	 * of a split panel */
-	MqButton *b = xvq_btn(ip, 0, MQ_BUTTON_PUSH);
-
-	if (b) {
-	    xvq_btn_show(ip, 0, b, &ip->label_rect, image, ip->color_index,
-		(default_button ? MQ_BUTTON_DEFAULT : 0) |
-		(inactive_button ? MQ_BUTTON_DISABLED : 0) |
-		(invoked(ip) || (busy(ip) && menu) ? MQ_BUTTON_DOWN : 0) |
-		(busy(ip) && !menu ? MQ_BUTTON_DISABLED : 0) |
-		(menu ? MQ_BUTTON_MENU : 0) |
-		(image_type(image) == PIT_STRING && image_bold(image) ? MQ_BUTTON_BOLD : 0) |
-		(is_menu_item(ip) ? MQ_BUTTON_FLAT : 0));
-	    if (xvq_btn_only(ip))
-		return;
-	}
-    }
-    state = busy(ip) ? OLGX_BUSY :
-	    invoked(ip) ? OLGX_INVOKED :
-	    panel->status.three_d ? OLGX_NORMAL :
-	    OLGX_NORMAL | OLGX_ERASE;
-    if (image_type(image) == PIT_STRING) {
-	height = 0;   /* not used by olgx_draw_button */
-#ifdef OW_I18N
-	label = (Xv_opaque) image_string_wc(image);
-	state |= OLGX_LABEL_IS_WCS;
-#else
-	label = (Xv_opaque) image_string(image);
-#endif /* OW_I18N */
-    } else {
-	if (height == 0)
-	    height = ((Pixrect *)image_svrim(image))->pr_height +
-		OLGX_VAR_HEIGHT_BTN_MARGIN;
-	pixlabel.pixmap = (XID) xv_get(image_svrim(image), XV_XID);
-	pixlabel.width = ((Pixrect *)image_svrim(image))->pr_width;
-	pixlabel.height = ((Pixrect *)image_svrim(image))->pr_height;
-	label = (Xv_opaque) &pixlabel;
-	state |= OLGX_LABEL_IS_PIXMAP;
-    }
-    if (is_menu_item(ip)) {
-	state |= OLGX_MENU_ITEM;
-	if (!busy(ip) && !invoked(ip))
-	    state |= OLGX_ERASE;
-    }
-    if (default_button)
-	state |= OLGX_DEFAULT;
-    if (inactive_button)
-	state |= OLGX_INACTIVE;
-    if (menu)  {
-	if (panel->layout == PANEL_VERTICAL)
-	    state |= OLGX_HORIZ_MENU_MARK;
-	else
-	    state |= OLGX_VERT_MENU_MARK;
-    }
-    if (image_ginfo(image))
-	ginfo = image_ginfo(image);
-    else
-	ginfo = panel->ginfo;
+    /* motif-on-qt: a Qt push button in each view */
+    flags = (ITEM_PUBLIC(ip) == panel->default_item ? MQ_BUTTON_DEFAULT : 0) |
+	(inactive_button ? MQ_BUTTON_DISABLED : 0) |
+	(invoked(ip) || (busy(ip) && menu) ? MQ_BUTTON_DOWN : 0) |
+	(busy(ip) && !menu ? MQ_BUTTON_DISABLED : 0) |
+	(menu ? MQ_BUTTON_MENU : 0) |
+	(image_type(image) == PIT_STRING && image_bold(image) ? MQ_BUTTON_BOLD : 0) |
+	(is_menu_item(ip) ? MQ_BUTTON_FLAT : 0);
     PANEL_EACH_PAINT_WINDOW(panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	if (ip->color_index >= 0) {
-	    save_black = olgx_get_single_color(ginfo, OLGX_BLACK);
-	    olgx_set_single_color(ginfo, OLGX_BLACK,
-				  (unsigned int)xv_get(xv_cms(info), CMS_PIXEL,
-				  	 ip->color_index),
-				  OLGX_SPECIAL);
-	}
-	olgx_draw_button(ginfo, xv_xid(info),
-			 ip->label_rect.r_left, ip->label_rect.r_top,
-			 ip->label_rect.r_width, height, label, state);
-	if (ip->color_index >= 0)
-	    olgx_set_single_color(ginfo, OLGX_BLACK, save_black,
-				  OLGX_SPECIAL);
+	if ((b = xvq_btn(ip, 0, MQ_BUTTON_PUSH, pw)))
+	    xvq_btn_show(ip, b, &ip->label_rect, image, ip->color_index, flags);
     PANEL_END_EACH_PAINT_WINDOW
 }
 

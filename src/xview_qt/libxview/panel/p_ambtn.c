@@ -413,26 +413,18 @@ ambtn_paint_value(ip, state)
     Item_info      *ip;
     int		    state;
 {
-    Xv_Drawable_info *info;
+    MqButton	   *b;
     Xv_Window	    pw;
+    Rect	    rect;
 
-    MqButton	   *b = xvq_btn(ip, 0, MQ_BUTTON_PUSH);	/* motif-on-qt */
-
-    if (b) {
-	Rect rect;
-
-	rect = ip->value_rect;
-	rect.r_left += AMB_OFFSET;
-	rect.r_width -= AMB_OFFSET;
-	xvq_btn_show(ip, 0, b, &rect, NULL, ip->color_index, MQ_BUTTON_MENU |
-	    (state & (OLGX_INVOKED | OLGX_BUSY) ? MQ_BUTTON_DOWN : 0));
-	if (xvq_btn_only(ip))
-	    return;
-    }
+    /* motif-on-qt: a Qt push button in each view */
+    rect = ip->value_rect;
+    rect.r_left += AMB_OFFSET;
+    rect.r_width -= AMB_OFFSET;
     PANEL_EACH_PAINT_WINDOW(ip->panel, pw)
-	DRAWABLE_INFO_MACRO(pw, info);
-	olgx_draw_abbrev_button(ip->panel->ginfo, xv_xid(info),
-	    ip->value_rect.r_left + AMB_OFFSET,
-	    ip->value_rect.r_top, state);
+	if ((b = xvq_btn(ip, 0, MQ_BUTTON_PUSH, pw)))
+	    xvq_btn_show(ip, b, &rect, (Panel_image *) NULL, ip->color_index,
+		MQ_BUTTON_MENU |
+		(state & (OLGX_INVOKED | OLGX_BUSY) ? MQ_BUTTON_DOWN : 0));
     PANEL_END_EACH_PAINT_WINDOW
 }

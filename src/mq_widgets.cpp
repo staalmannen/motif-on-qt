@@ -8,7 +8,9 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QSlider>
 #include <QStyleOptionButton>
+#include <QToolButton>
 #include <QStylePainter>
 #include <QListWidget>
 #include <QImage>
@@ -1029,7 +1031,7 @@ public:
   Button (MqButton *r, QWidget *parent) : Base (parent), rec (r)
   {
     this->setFocusPolicy (Qt::NoFocus);
-    this->setCheckable (r->kind != MQ_BUTTON_PUSH);
+    this->setCheckable (r->kind == MQ_BUTTON_CHOICE || r->kind == MQ_BUTTON_CHECK || r->kind == MQ_BUTTON_RADIO);
     this->setAutoExclusive (false);
   }
 protected:
@@ -1054,6 +1056,60 @@ protected:
     if (menu && o.text.isEmpty () && o.icon.isNull ()) { arrow_button (p, o); return; }
     if (menu) o.features |= QStyleOptionButton::HasMenu;
     p.drawControl (QStyle::CE_PushButton, o);
+  }
+};
+
+class Arrow : public QToolButton {
+public:
+  Arrow (MqButton *r, QWidget *parent) : QToolButton (parent)
+  {
+    setFocusPolicy (Qt::NoFocus);
+    setArrowType (r->kind == MQ_BUTTON_ARROW_UP ? Qt::UpArrow : Qt::DownArrow);
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    QToolButton::mousePressEvent (e);
+    focus_toolkit_window (this);
+    e->ignore ();
+  }
+  void mouseMoveEvent (QMouseEvent *e) override { QToolButton::mouseMoveEvent (e); e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { QToolButton::mouseReleaseEvent (e); e->ignore (); }
+};
+
+/* shows the toolkit's value; the toolkit drags it */
+class Slider : public QSlider {
+public:
+  MqButton *rec;
+  Slider (MqButton *r, QWidget *parent) : QSlider (parent), rec (r) { setFocusPolicy (Qt::NoFocus); }
+  int metric (QStyle::PixelMetric m) const
+  {
+    QStyleOptionSlider o;
+    initStyleOption (&o);
+    return style ()->pixelMetric (m, &o, this);
+  }
+protected:
+  void mousePressEvent (QMouseEvent *e) override
+  {
+    focus_toolkit_window (this);
+    e->ignore ();
+  }
+  void mouseMoveEvent (QMouseEvent *e) override { e->ignore (); }
+  void mouseReleaseEvent (QMouseEvent *e) override { e->ignore (); }
+  void wheelEvent (QWheelEvent *e) override { e->ignore (); }
+  void paintEvent (QPaintEvent *) override
+  {
+    QStylePainter p (this);
+    QStyleOptionSlider o;
+    initStyleOption (&o);
+    o.subControls = QStyle::SC_SliderGroove | QStyle::SC_SliderHandle;
+    if (tickPosition () != NoTicks) o.subControls |= QStyle::SC_SliderTickmarks;
+    if (rec->flags & MQ_BUTTON_DOWN) {
+      o.activeSubControls = QStyle::SC_SliderHandle;
+      o.state |= QStyle::State_Sunken;
+    }
+    if (rec->flags & MQ_BUTTON_FOCUS) o.state |= QStyle::State_HasFocus | QStyle::State_KeyboardFocusChange;
+    p.drawComplexControl (QStyle::CC_Slider, o);
   }
 };
 
@@ -1133,6 +1189,9 @@ MqButton *mq_button_new (Display *, Window parent, int kind)
   case MQ_BUTTON_CHECK: b->w = new Button<QCheckBox> (b, pw); break;
   case MQ_BUTTON_RADIO: b->w = new Button<QRadioButton> (b, pw); break;
   case MQ_BUTTON_COMBO: b->w = new Combo (b, pw); break;
+  case MQ_BUTTON_ARROW_UP:
+  case MQ_BUTTON_ARROW_DOWN: b->w = new Arrow (b, pw); break;
+  case MQ_BUTTON_SLIDER: b->w = new Slider (b, pw); break;
   default: {
     auto *w = new Button<QPushButton> (b, pw);
     w->setAutoDefault (false);
@@ -1151,7 +1210,7 @@ void mq_button_destroy (MqButton *b)
   delete b;
 }
 
-Window mq_button_parent (MqButton *b) { return b ? b->parent : None; }
+Window mq_button_parent (MqButton *b) { return b && b->w ? b->parent : None; }
 int mq_button_kind (MqButton *b) { return b ? b->kind : -1; }
 int mq_button_flags (MqButton *b) { return b ? b->flags : 0; }
 
@@ -1262,6 +1321,31 @@ void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int curre
     w->setIconSize (size);
   }
   if (w->currentIndex () != current) w->setCurrentIndex (current);
+}
+
+void mq_button_set_slider (MqButton *b, int vertical, int length, int pos, int ticks)
+{
+  auto *w = b ? qobject_cast<QSlider *> (b->w.data ()) : nullptr;
+  if (!w) return;
+  /* a pixel is this many steps, so that the ticks come out evenly */
+  int scale = qMax (1, ticks - 1);
+  w->setOrientation (vertical ? Qt::Vertical : Qt::Horizontal);
+  w->setRange (0, qMax (1, length) * scale);
+  w->setValue (pos * scale);
+  w->setTickPosition (ticks <= 0 ? QSlider::NoTicks : vertical ? QSlider::TicksRight : QSlider::TicksBelow);
+  w->setTickInterval (ticks == 1 ? w->maximum () + 1 : qMax (1, length));
+}
+
+int mq_button_slider_handle (MqButton *b)
+{
+  auto *w = b && b->kind == MQ_BUTTON_SLIDER ? static_cast<Slider *> (b->w.data ()) : nullptr;
+  return w ? w->metric (QStyle::PM_SliderLength) : 0;
+}
+
+int mq_button_slider_thickness (MqButton *b)
+{
+  auto *w = b && b->kind == MQ_BUTTON_SLIDER ? static_cast<Slider *> (b->w.data ()) : nullptr;
+  return w ? w->metric (QStyle::PM_SliderThickness) : 0;
 }
 
 void mq_button_set_notify (MqButton *b, MqButtonNotify notify, void *data)

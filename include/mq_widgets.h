@@ -213,7 +213,10 @@ enum {   /* kinds */
   MQ_BUTTON_CHOICE,     /* a push button that stays down while checked */
   MQ_BUTTON_CHECK,
   MQ_BUTTON_RADIO,
-  MQ_BUTTON_COMBO
+  MQ_BUTTON_COMBO,
+  MQ_BUTTON_ARROW_UP,      /* a small button with an arrow */
+  MQ_BUTTON_ARROW_DOWN,
+  MQ_BUTTON_SLIDER         /* a slider: mq_button_set_slider */
 };
 enum {   /* mq_button_set_flags */
   MQ_BUTTON_DOWN = 1 << 0,
@@ -228,7 +231,7 @@ enum {   /* mq_button_set_flags */
 };
 MqButton *mq_button_new (Display *dpy, Window parent, int kind);
 void mq_button_destroy (MqButton *b);
-Window mq_button_parent (MqButton *b);
+Window mq_button_parent (MqButton *b);   /* None once that window is destroyed */
 int mq_button_kind (MqButton *b);
 void mq_button_set_geometry (MqButton *b, int x, int y, int width, int height);
 void mq_button_set_visible (MqButton *b, int visible);
@@ -244,6 +247,14 @@ void mq_button_set_items (MqButton *b, const MqListItem *items, int n, int curre
 /* combo box: the user picked entry (called inside Qt's event processing) */
 typedef void (*MqButtonNotify) (MqButton *b, int entry, void *data);
 void mq_button_set_notify (MqButton *b, MqButtonNotify notify, void *data);
+/* a slider whose handle's middle moves over length pixels: it is at pos (0 at
+ * the left or the bottom), with ticks marks under it or to its right, from
+ * one end to the other (0: none). Like the buttons it shows what it is told,
+ * and the toolkit gets the mouse events */
+void mq_button_set_slider (MqButton *b, int vertical, int length, int pos, int ticks);
+/* the handle's length along the slider; the widget is length + this long */
+int mq_button_slider_handle (MqButton *b);
+int mq_button_slider_thickness (MqButton *b);   /* and across it, without ticks */
 
 #ifdef __cplusplus
 }
