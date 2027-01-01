@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QProgressBar>
 #include <QSlider>
 #include <QStyleOptionButton>
 #include <QToolButton>
@@ -1192,6 +1193,12 @@ MqButton *mq_button_new (Display *, Window parent, int kind)
   case MQ_BUTTON_ARROW_UP:
   case MQ_BUTTON_ARROW_DOWN: b->w = new Arrow (b, pw); break;
   case MQ_BUTTON_SLIDER: b->w = new Slider (b, pw); break;
+  case MQ_BUTTON_PROGRESS: {
+    auto *w = new QProgressBar (pw);
+    w->setTextVisible (false);
+    b->w = w;
+    break;
+  }
   default: {
     auto *w = new Button<QPushButton> (b, pw);
     w->setAutoDefault (false);
@@ -1334,6 +1341,15 @@ void mq_button_set_slider (MqButton *b, int vertical, int length, int pos, int t
   w->setValue (pos * scale);
   w->setTickPosition (ticks <= 0 ? QSlider::NoTicks : vertical ? QSlider::TicksRight : QSlider::TicksBelow);
   w->setTickInterval (ticks == 1 ? w->maximum () + 1 : qMax (1, length));
+}
+
+void mq_button_set_progress (MqButton *b, int vertical, int length, int pos)
+{
+  auto *w = b ? qobject_cast<QProgressBar *> (b->w.data ()) : nullptr;
+  if (!w) return;
+  w->setOrientation (vertical ? Qt::Vertical : Qt::Horizontal);
+  w->setRange (0, qMax (1, length));
+  w->setValue (qBound (0, pos, w->maximum ()));
 }
 
 int mq_button_slider_handle (MqButton *b)

@@ -187,7 +187,7 @@ toolkit, is built from its own sources (`src/xview/`) and draws through our
 Xlib: `libxview`, `libolgx` and the pixrect headers, linked with
 `-lxview -lolgx`. The OPEN LOOK glyph and cursor fonts, which are pictures
 rather than text, are read from XView's BDF files and drawn as the X server
-drew them. Its other controls are drawn with Qt's style: gauges and
+drew them. Its other controls are drawn with Qt's style:
 scroll bars (whose elevator keeps OPEN LOOK's three parts, so they work as
 before), in Qt's window colour, and text field scroll buttons,
 drop targets and resize corners as Qt's. These replacements of `libolgx` drawing functions are
@@ -204,7 +204,8 @@ frame replaces the OPEN LOOK location cursor.
 Sliders (`PANEL_SLIDER`) are Qt sliders with Qt's tick marks, their end
 boxes push buttons, and a numeric field's up and down arrows Qt tool
 buttons. XView tracks the mouse here too: a click beside the handle moves
-it by one, held arrows repeat, and limits grey them. A split panel has all
+it by one, held arrows repeat, and limits grey them. Gauges (`PANEL_GAUGE`)
+are Qt progress bars, their tick marks still drawn by XView. A split panel has all
 these, its text items and its scrolling lists in each of its views, which
 stay in step.
 Its text items (`PANEL_TEXT`, `PANEL_NUMERIC_TEXT`) are Qt line edits:

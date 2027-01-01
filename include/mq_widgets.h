@@ -216,7 +216,8 @@ enum {   /* kinds */
   MQ_BUTTON_COMBO,
   MQ_BUTTON_ARROW_UP,      /* a small button with an arrow */
   MQ_BUTTON_ARROW_DOWN,
-  MQ_BUTTON_SLIDER         /* a slider: mq_button_set_slider */
+  MQ_BUTTON_SLIDER,        /* a slider: mq_button_set_slider */
+  MQ_BUTTON_PROGRESS       /* a progress bar: mq_button_set_progress */
 };
 enum {   /* mq_button_set_flags */
   MQ_BUTTON_DOWN = 1 << 0,
@@ -252,6 +253,8 @@ void mq_button_set_notify (MqButton *b, MqButtonNotify notify, void *data);
  * one end to the other (0: none). Like the buttons it shows what it is told,
  * and the toolkit gets the mouse events */
 void mq_button_set_slider (MqButton *b, int vertical, int length, int pos, int ticks);
+/* a progress bar (no text) filled for pos of length, from the left or bottom */
+void mq_button_set_progress (MqButton *b, int vertical, int length, int pos);
 /* the handle's length along the slider; the widget is length + this long */
 int mq_button_slider_handle (MqButton *b);
 int mq_button_slider_thickness (MqButton *b);   /* and across it, without ticks */

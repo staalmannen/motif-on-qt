@@ -57,7 +57,8 @@ quit"` (see docs/testing.md).
   buttons and choices as Qt push buttons, check boxes, radio buttons and combo
   boxes (xvq_btn.c, ours: a set in each view of a split panel; mouse events go on
   to XView, which decides), `p_slider.c` sliders as Qt sliders, `p_num_txt.c`
-  numeric fields' arrows as Qt tool buttons (the same way); text items and
+  numeric fields' arrows as Qt tool buttons, `p_gauge.c` gauges as Qt
+  progress bars (the same way); text items and
   lists also have one Qt widget in each view (`xvq_in_view`), `p_set.c` keeps
   the focus in a text field just clicked when its window becomes active;
   `libxview/menu/om_public.c` menus (`om_render.c` trimmed to item sizes)
@@ -70,7 +71,7 @@ quit"` (see docs/testing.md).
 - `include/mq_menus.h`, `mq_tooltips.h`, `mq_dialogs.h`, `mq_style.h`,
   `mq_widgets.h` plain C interfaces giving toolkits on our Xlib (FLTK,
   FOX) Qt's menus, tooltips, dialogs, style and widgets (a Qt line edit,
-  plain text edit, list or tree view, button, check box, combo box or slider inside an X window, reporting back as
+  plain text edit, list or tree view, button, check box, combo box, slider or progress bar inside an X window, reporting back as
   ClientMessages or a callback)
 - `examples/` Motif's own demos, unmodified; `tests/` our regression programs
 

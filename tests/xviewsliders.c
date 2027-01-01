@@ -8,7 +8,7 @@
 #include <xview/panel.h>
 
 static Frame frame;
-static Panel_item level, count, gone_slider, gone_number;
+static Panel_item level, count, gone_slider, gone_number, gauge, gone_gauge;
 static char log_[1000];
 
 static void note (const char *s, int v)
@@ -29,6 +29,9 @@ static void change (Panel_item item, Event *event)
   xv_set (level, PANEL_VALUE, 50, NULL);
   xv_set (count, PANEL_VALUE, 1, NULL);
   xv_set (gone_slider, XV_SHOW, FALSE, NULL);
+  xv_set (gauge, PANEL_VALUE, 90, NULL);
+  xv_set (gone_gauge, XV_SHOW, FALSE, NULL);
+  xv_destroy_safe (gone_gauge);
   xv_destroy_safe (gone_number);
 }
 static Notify_value finish (Notify_client c, int which)
@@ -73,6 +76,11 @@ int main (int argc, char **argv)
   gone_number = xv_create (panel, PANEL_NUMERIC_TEXT, PANEL_LABEL_STRING, "None:", ACT (number, "None"),
                            PANEL_VALUE_DISPLAY_LENGTH, 5, NULL);
   xv_create (panel, PANEL_BUTTON, PANEL_LABEL_STRING, "Change", PANEL_NOTIFY_PROC, change, NULL);
+  gauge = xv_create (panel, PANEL_GAUGE, PANEL_NEXT_ROW, -1, PANEL_LABEL_STRING, "Gauge:", PANEL_VALUE, 25,
+                     PANEL_TICKS, 5, PANEL_GAUGE_WIDTH, 120, NULL);
+  xv_create (panel, PANEL_GAUGE, PANEL_LABEL_STRING, "Tall:", PANEL_DIRECTION, PANEL_VERTICAL, PANEL_VALUE, 75,
+             PANEL_GAUGE_WIDTH, 50, NULL);
+  gone_gauge = xv_create (panel, PANEL_GAUGE, PANEL_LABEL_STRING, "Gone:", PANEL_VALUE, 50, PANEL_GAUGE_WIDTH, 40, NULL);
   window_fit (panel);
   window_fit (frame);
   notify_set_itimer_func (frame, (Notify_func) finish, ITIMER_REAL, &t, NULL);
